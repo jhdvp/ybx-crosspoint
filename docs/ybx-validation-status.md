@@ -365,6 +365,15 @@ No hardware result is claimed here; these steps are the owner's.
     carry a plausible `start_time`/`end_time` instead of `0`/`0`.
 ## On-reader shelf parity — 28 October 2026 (this branch, review fixes applied)
 
+**Superseded on 12 November 2026 by `e7545ba0` ("fix(shelf): stop adopting planted
+markers").** The section below is the October review record, not current behavior. Since
+that commit a `.downloaded` marker is never a shelf fact and never a path the shelf deletes
+or trusts (`src/util/PluginShelf.h:61,85,132`,
+`src/activities/plugins/PluginCatalogActivity.cpp:1386,1426`): "On reader" requires the
+firmware's own protected record, so a book from the marker era shows as not downloaded
+until it is downloaded again. Release notes must say that, not "legacy markers are adopted
+once and then removed".
+
 Code presence only; no device run was performed. The change adds, in
 PluginCatalogActivity, HomeActivity, CatalogActivity, FileBrowserActivity,
 PluginHttp and the new `src/util/PluginShelf.h` policy header:
@@ -429,9 +438,11 @@ PluginHttp and the new `src/util/PluginShelf.h` policy header:
    without network transfer; the footer button label is "Открыть".
 3. Long-press the row → "Скачать заново" re-downloads and overwrites without
    extra prompts; → "Убрать с полки" shows the confirm with the book title;
-   confirm removes the book, its `*.epub.downloaded` marker, its
-   `*.epub.meta.json` sidecar and its caches/recent entry only (other books,
-   settings, login intact); the row returns to normal download state.
+   confirm removes the book, its `*.epub.meta.json` sidecar and its
+   caches/recent entry only (other books, settings, login intact); the row
+   returns to normal download state. A `*.epub.downloaded` marker that an older
+   firmware planted is not part of this: `e7545ba0` stopped adopting markers, so
+   the shelf ignores the file and removal leaves it on the card.
 4. Home → More → "На ридере" (offline, airplane Wi-Fi off): folder of
    downloaded books opens; open/rename/delete work; short Back at the folder
    and long-press Back never climb above `/books/ybx` (Back at the shelf root

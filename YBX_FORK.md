@@ -104,21 +104,24 @@ Wi-Fi, rather than skipping the certificate-date check. Redirects never step
 down from https to http, and Authorization/cookie headers are withheld when a
 redirect leaves the starting origin.
 
-Known exceptions, outside the token/download scope: KOReader sync and clippings
-sync still call `setInsecure()` because they talk to user-supplied servers of
-unknown CA; the SDK's OPDS implicit-auth flow, not wired into this fork, does
-the same. Their traffic is encrypted but not authenticated — treat those
-servers as trusted.
+No fork code calls `setInsecure()` any more: plugin HTTP, clippings sync, KOReader
+sync, the web server's own fetches and `HttpDownloader` all install the fork's roots
+through `src/network/TlsPolicy.cpp`, and the only remaining `setInsecure()` in the SDK sits
+in the OPDS implicit-auth flow this fork never calls. KOReader sync still accepts a
+user-configured plain `http://` server (a LAN calibre-web) and verifies only `https` ones;
+clippings sync and any credential-bearing request refuse plain HTTP. A self-signed or
+unknown-CA `https` sync server is now refused rather than silently trusted, so a user who
+had one must give it a certificate from a bundled root.
 
 The SDK changes are delivered as a hash-guarded pre-build patch series
 (`scripts/patch_securenet.py`, `scripts/securenet_patches/`: deadline-bounded
 DNS/TCP, then peer and host-name verification) because the pinned FreeInk SDK
 transport offers only `setInsecure()`/`setCACert()` without host name checking.
-The submodule pointer is unchanged; after a build `freeink-sdk` shows thirteen
-modified or added files until the changes are upstreamed. The CA
-bundle's roots, fingerprints, validity dates and re-derivation command
-(`openssl s_client -showcerts`) are documented in `TlsRoots.h`; re-check them
-when a root approaches expiry.
+The submodule pointer is unchanged; after a build `git status -uall` reports sixteen
+modified or added files inside `freeink-sdk` — twelve entries without `-uall`, because that
+view collapses each untracked directory into one line — until the changes are upstreamed. The CA bundle's roots, fingerprints, validity dates and
+re-derivation command (`openssl s_client -showcerts`) are documented in
+`TlsRoots.h`; re-check them when a root approaches expiry.
 
 ## YBX home on X3/X4 and X4 Pro
 ## Syncing upstream CrossPoint
@@ -209,14 +212,21 @@ source; the device checks stay manual and are listed in
 pinned FreeInk SDK submodule is reported as an SDK pin line: advance it in its own
 commit, not inside the sync merge.
 
-## Inherited transport limitation
+## Transport policy
 
-The pinned upstream SecureNet transport uses `setInsecure()` in PluginHttp and
-HttpDownloader. HTTPS encrypts traffic but does not authenticate the server
-certificate. This fork has not changed that transport policy; do not describe
-these requests or OTA downloads as certificate-verified. CA/hostname verification
-is a separate release-hardening item requiring SDK work and device memory/time
-validation. Do not treat this preview as a security-reviewed public release.
+The upstream SecureNet transport at the pinned SDK revision used `setInsecure()` in
+PluginHttp and HttpDownloader: HTTPS encrypted the traffic without authenticating the
+server. Patch stage `0002-tls-verify` changes that — peer and host-name verification are
+required, a client with no usable CA bundle refuses to connect instead of falling back, and
+`Authorization`, `Cookie` and Basic credentials are dropped on a cross-origin redirect. The
+fork's own roots come from `src/network/TlsRoots.h`, and every download path (including
+OTA, which streams through `HttpDownloader` rather than `esp_https_ota`,
+`src/network/OtaUpdater.cpp:154`) syncs a trusted clock before verifying against it and
+refuses a non-https URL on a credential-bearing path.
+
+What this does not prove: no wolfSSL handshake has been run on a device, so the policy is
+established by host tests and source digests, and its RAM and handshake cost on the reader
+is unmeasured. Hardware acceptance remains open.
 
 The reader sends its scoped YBX token and reading events to YBX. Provider OAuth
 tokens and LitRes/WB sessions remain on the server. A reader token can authorize

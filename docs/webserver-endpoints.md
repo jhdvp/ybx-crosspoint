@@ -567,8 +567,10 @@ instructions plus WebSocket upload progress on the device screen.
 Device capabilities for browser-side SD plugins (`plugin.js`). Plugins normally
 reach these through the plugin host wrappers in `/js/plugin-host.js`
 (`api.relay`, `api.crypto`, `api.fetchToSd`, `api.writeFile`); the raw
-contracts are below. Outbound TLS is encrypted but the peer is not verified
-(the transport ships no CA bundle).
+contracts are below. Outbound requests carry the reader's YBX token, so they are
+https-only: the chain and host name are verified against the firmware CA bundle
+once the clock can validate certificate dates, and a plain http or unverifiable
+endpoint is refused (`src/util/PluginHttp.cpp:57`, `src/network/TlsPolicy.cpp:42`).
 
 ### `GET /api/plugins`
 
