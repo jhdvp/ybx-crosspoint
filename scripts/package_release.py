@@ -383,6 +383,22 @@ def recorded_sdk_pin(status_output: str) -> str:
     return fields[2]
 
 
+def platformio_core_version() -> str:
+    """The version of the Core a build from this folder would run.
+
+    `--skip-build` reports it for provenance only, so a packaging run outside a PlatformIO
+    shell records that the Core was not reachable instead of failing.
+    """
+    command = pio_command()
+    if command[0] != 'pio' and not Path(command[0]).exists():
+        return 'PlatformIO Core not on PATH'
+    try:
+        core = subprocess.run(command + ['--version'], capture_output=True, text=True, check=False)
+    except OSError:
+        return 'PlatformIO Core not on PATH'
+    return core.stdout.strip() if core.returncode == 0 else 'PlatformIO Core not on PATH'
+
+
 def provenance(repo_root: Path) -> dict:
     def git(*args: str) -> str:
         return subprocess.run(['git', *args], cwd=repo_root, capture_output=True, text=True,
@@ -409,7 +425,7 @@ def provenance(repo_root: Path) -> dict:
         sdk_description = f'SDK pin {submodule[:8]}, no YBX patch series applied'
     ini = (repo_root / 'platformio.ini').read_text(encoding='utf-8')
     platform = re.search(r'^platform\s*=\s*(\S+)', ini, re.M)
-    core = subprocess.run(['pio', '--version'], capture_output=True, text=True)
+    core = platformio_core_version()
     return {
         'commit': git('rev-parse', 'HEAD'),
         'short_commit': git('rev-parse', '--short=7', 'HEAD'),
@@ -422,7 +438,7 @@ def provenance(repo_root: Path) -> dict:
         # compiled it, and the notes may only claim what this run proved.
         'rebuilt': False,
         'platform': platform.group(1) if platform else 'unknown',
-        'core': core.stdout.strip() if core.returncode == 0 else 'PlatformIO Core not on PATH',
+        'core': core,
         'tags': git('tag', '--points-at', 'HEAD') or '(none)',
     }
 

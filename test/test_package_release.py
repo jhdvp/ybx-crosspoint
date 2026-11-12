@@ -241,6 +241,13 @@ class PartitionAddressTest(unittest.TestCase):
 
 
 class ProvenanceTest(unittest.TestCase):
+    def test_an_unreachable_platformio_core_is_recorded_not_fatal(self):
+        for command in (["/nonexistent/penv/bin/pio"], ["definitely-not-on-this-path"]):
+            with self.subTest(core=command[0]):
+                with mock.patch.object(package_release, "pio_command", return_value=command):
+                    self.assertEqual(package_release.platformio_core_version(),
+                                     "PlatformIO Core not on PATH")
+
     def test_pin_is_read_from_the_described_submodule_line(self):
         raw = " 6a208c0c46cce99bafa334bc4f171f5e558c5195 freeink-sdk (remotes/origin/feat/boox-picco-195-g6a208c0)"
         self.assertEqual(package_release.sdk_pin_from_submodule_status(raw),
