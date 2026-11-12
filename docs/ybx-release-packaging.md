@@ -58,10 +58,13 @@ partition table gives `ota_0`, and must start a partition table at the offset th
 writes it to. The app offset and the `otadata` advice are read from the board CSV named
 in `BOARDS`, so each board's notes print its own addresses and never another layout's; a
 field that is not a `0x` address is refused, because decimal text read as hex would move
-the application and still merge self-consistently. Picco keeps the stock boot record
-(`partitions_picco.csv`, and `scripts/app_only_upload.py`, which exists so a Picco upload
-writes the app slot only), so its notes tell the owner to leave `otadata` alone rather than
-erase a region that belongs to the vendor firmware and NVS.
+the application and still merge self-consistently. A table with an `app, factory` slot is
+a layout this fork installs into rather than owns, and `keeps_vendor_layout()` reads that
+row from the CSV: `partitions_picco.csv` has it, `partitions.csv` does not. On such a board
+the notes send the owner to the application slot at its own offset
+(`scripts/app_only_upload.py` exists to write that slot alone) and say that the merge
+blanks the vendor NVS, otadata and stock recovery partition, because `merge_bin` writes
+0xFF wherever it was given nothing. Picco is the board this rule exists for.
 
 The swap guard lives in the factory check itself: the blob must not be exactly as long as
 the image header at its start declares, since that header counts only the leading

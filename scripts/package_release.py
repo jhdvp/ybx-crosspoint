@@ -216,20 +216,28 @@ def otadata_region(csv_path: Path) -> tuple[int, int]:
     raise PackagingError(f'{csv_path.name} has no otadata partition')
 
 
-def otadata_recovery_advice(csv_path: Path) -> str:
-    """The otadata half of the USB recovery step, in the release notes.
-
-    A table with an `app, factory` slot is a vendor layout that CrossPoint installs
-    into (Picco's, per `partitions_picco.csv`): its otadata and NVS belong to the
-    stock firmware, so erasing them drops the device into vendor recovery rather than
-    restoring this build. Only a table CrossPoint owns may have its boot selection
-    cleared.
-    """
+def keeps_vendor_layout(csv_path: Path) -> bool:
+    """True for a table with an `app, factory` slot: a vendor layout CrossPoint installs
+    into rather than one it owns (Picco's, per `partitions_picco.csv`)."""
     for line in csv_path.read_text(encoding='utf-8').splitlines():
         fields = [field.strip() for field in line.split(',') if field.strip()]
         if len(fields) >= 3 and fields[1] == 'app' and fields[2] == 'factory':
-            return ('leave otadata alone: this board keeps the stock boot record, which belongs '
-                    'to the vendor firmware')
+            return True
+    return False
+
+
+def usb_recovery_step(csv_path: Path, app_offset: int) -> str:
+    """The otadata half of the USB recovery step, in the release notes.
+
+    On a layout this fork owns, clearing the boot selection is the correct recovery. On a
+    vendor layout it is not: the merge writes only the bootloader, the partition table and
+    this application, and 0xFF wherever it writes nothing, so a flash at 0x0 also blanks the
+    vendor NVS, otadata and the stock recovery slot that the boot record points at.
+    """
+    if keeps_vendor_layout(csv_path):
+        return (f'prefer the application image at 0x{app_offset:X} (`scripts/app_only_upload.py` writes that '
+                'slot alone): this board keeps the stock boot record, and the merge blanks the vendor NVS, '
+                'otadata and stock recovery partition it leaves out')
     offset, size = otadata_region(csv_path)
     return f'erase stale otadata (`erase_region 0x{offset:X} 0x{size:X}`)'
 
@@ -496,7 +504,7 @@ release notes; do not publish this template as-is.
 | File | Use with | Size |
 | --- | --- | --- |
 | `{app}` | OTA update for this board, or `esptool write_flash {app_offset}` | {app_size} bytes |
-| `{factory}` | First USB flash / recovery: `esptool write_flash 0x0` | {factory_size} bytes |
+| `{factory}` | {factory_role} | {factory_size} bytes |
 
 SHA-256:
 
@@ -510,7 +518,7 @@ SHA-256:
 3. Devices on a preview build, or not running YBX: install `{app}` from the SD
    card, or flash it over USB at `{app_offset}`.
 4. A device whose partition table or bootloader must be replaced: flash `{factory}`
-   at `0x0`; {otadata_step}.
+   at `0x0`; {recovery_step}.
 
 {notes}
 
@@ -578,6 +586,8 @@ def tls_limitations(build_state: dict) -> str:
 def release_notes_text(version: str, channel: str, board: Board, app: tuple[str, int],
                        factory: tuple[str, int], checksums: str, build_state: dict) -> str:
     table = REPO_ROOT / board.partitions
+    app_offset = app_partition_offset(table)
+    vendor_layout = keeps_vendor_layout(table)
     return RELEASE_NOTES_TEMPLATE.format(
         version=version,
         channel=channel,
@@ -587,8 +597,11 @@ def release_notes_text(version: str, channel: str, board: Board, app: tuple[str,
         app_size=app[1],
         factory=factory[0],
         factory_size=factory[1],
-        app_offset=f'0x{app_partition_offset(table):X}',
-        otadata_step=otadata_recovery_advice(table),
+        app_offset=f'0x{app_offset:X}',
+        factory_role=('Full stock-layout restore: `esptool write_flash 0x0`, which also blanks the vendor '
+                      'NVS, otadata and recovery slot — read step 4 first' if vendor_layout else
+                      'First USB flash / recovery: `esptool write_flash 0x0`'),
+        recovery_step=usb_recovery_step(table, app_offset),
         checksums=checksums,
         notes='<!-- Owner: what changed, known issues, who tested it, on which devices. -->',
         commit=build_state['commit'],
@@ -596,8 +609,9 @@ def release_notes_text(version: str, channel: str, board: Board, app: tuple[str,
         sdk_description=build_state['sdk_description'],
         sdk_pin=build_state['sdk_pin'],
         rebuilt=('built by this run from the source commit above' if build_state.get('rebuilt')
-                 else 'reused from the existing build directory; this run did not compile them, so '
-                      'trust the SHA-256 above and the source commit of that build'),
+                 else 'reused from the existing build directory: the source commit above is the commit of '
+                      'these documents, not evidence of what compiled the binaries, because a stable image '
+                      'records no commit'),
         platform=build_state['platform'],
         core=build_state['core'],
         env=board.env,

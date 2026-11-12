@@ -439,7 +439,8 @@ class GeneratedDocumentTest(unittest.TestCase):
                       release_field(info, "images rebuilt here"))
         notes = release_notes_text("2.0.1", "stable", board_by_suffix("x4pro"), ("a.bin", 1, "b"),
                                    ("b.bin", 2, "c"), "", reused)
-        self.assertIn("this run did not compile them", notes)
+        self.assertIn("reused from the existing build directory", notes)
+        self.assertIn("not evidence of what compiled the binaries", notes)
         built = release_info_text("2.0.1", "stable", board_by_suffix("x4pro"), [], PATCHED_STATE,
                                  "2026-11-12 00:00:00")
         self.assertEqual(release_field(built, "images rebuilt here"), "yes")
@@ -485,17 +486,21 @@ class GeneratedDocumentTest(unittest.TestCase):
                 self.assertEqual(board.status, "pending")
 
     def test_notes_name_the_offsets_of_their_own_board(self):
-        # Picco installs in the stock app slot and leaves the vendor otadata alone; an
-        # erase at the other layout's address would drop it into the vendor safeboot.
+        # Picco installs into the stock app slot, and the merge that produces its factory
+        # blob writes nothing where the vendor NVS, otadata and recovery slot live, so its
+        # notes may not recommend the 0x0 path the way an owned layout does.
         default_notes = release_notes_text("2.0.2", "stable", board_by_suffix("x3-x4"), ("a.bin", 1, "b"),
                                            ("b.bin", 2, "c"), "", PATCHED_STATE)
         self.assertIn("write_flash 0x10000", default_notes)
         self.assertIn("erase_region 0xE000 0x2000", default_notes)
+        self.assertIn("First USB flash / recovery", default_notes)
 
         picco_notes = release_notes_text("2.0.2", "stable", board_by_suffix("picco"), ("a.bin", 1, "b"),
                                          ("b.bin", 2, "c"), "", PATCHED_STATE)
         self.assertIn("write_flash 0xE0000", picco_notes)
-        self.assertIn("leave otadata alone", picco_notes)
+        self.assertIn("prefer the application image at 0xE0000", picco_notes)
+        self.assertIn("blanks the vendor NVS, otadata and stock recovery partition", picco_notes)
+        self.assertNotIn("First USB flash / recovery", picco_notes)
         self.assertNotIn("erase_region", picco_notes)
         self.assertNotIn("write_flash 0x10000", picco_notes)
 
