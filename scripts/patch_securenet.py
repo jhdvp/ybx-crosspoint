@@ -24,6 +24,9 @@ matches neither state fails the build instead of compiling an unreviewed
 transport, and a stage is applied only when all its files are in the previous
 state. A failure in a later stage rolls back the stages applied by this run.
 
+Importing this module is read-only: `scripts/package_release.py` reuses `STAGES`
+and `applied_stages()` to describe the same state the build enforces.
+
 Restore the pristine SDK with:
   git -C freeink-sdk checkout -- .
   rm freeink-sdk/libs/network/SecureNet/include/DeadlineDns.h \
@@ -187,5 +190,5 @@ def apply_patches(project_dir):
 if "Import" in globals():
     Import("env")  # noqa: F821 -- supplied by SCons
     apply_patches(env["PROJECT_DIR"])  # noqa: F821
-else:
+elif __name__ == '__main__':
     apply_patches(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
