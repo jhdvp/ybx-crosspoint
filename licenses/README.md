@@ -47,7 +47,7 @@ The `scripts/` directory contains CrossPoint's changes to those dependencies.
 | Copied utilities, browser code, and Unicode data | `borrowed-code.txt`. |
 | Built-in fonts and SD card fonts | `fonts.txt`. |
 | Hyphenation data | `hyphenation.txt`. |
-| Lucide and Feather icons | `freeink-sdk/libs/assets/Icons/lucide/LICENSE`. |
+| Lucide and Feather icons | Their own terms, in the icon set the SDK keeps as a nested submodule (`freeink-sdk/libs/assets/Icons/lucide`). The build does not initialize nested submodules, so the release generator records where to fetch that notice: `docs/ybx-release-packaging.md`. |
 
 The release file includes the notices from the installed dependency versions.
 Keep original notices when you update or copy third-party code.

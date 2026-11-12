@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Collect source references and original notices for a firmware release."""
+"""Collect source references and original notices for a firmware release.
+
+A notice the pinned SDK checkout does not carry (its nested submodules are never
+initialized) is replaced by a section that names the upstream source and commit.
+--strict fails instead, for a run that must be complete.
+"""
 
 from __future__ import annotations
 
 import argparse
+import configparser
 import json
 import os
 from pathlib import Path
@@ -22,6 +28,13 @@ LIBRARY_NOTICES = {
     "SdFat": ("LICENSE.md",),
     "WebSockets": ("LICENSE",),
 }
+SDK_NOTICES = (
+    "LICENSE",
+    "NOTICE",
+    "libs/assets/Icons/lucide/LICENSE",
+    "libs/font/FreeInkFont/third_party/freetype/LICENSE.TXT",
+    "libs/font/FreeInkFont/third_party/freetype/FTL.TXT",
+)
 
 
 def git(*args: str) -> str:
@@ -54,7 +67,58 @@ def source_reference(directory: Path) -> str:
     raise ValueError(f"Missing source package metadata: {directory}")
 
 
-def build_license(environment: str, repository: str, packages_dir: Path) -> str:
+def nested_submodule(sdk: Path, relative_dir: str) -> tuple[str, str] | None:
+    """Upstream URL and recorded commit when the SDK keeps `relative_dir` as a nested
+    submodule, else None."""
+    fields = git("-C", "freeink-sdk", "ls-files", "-s", "--", relative_dir).split()
+    if len(fields) < 2 or fields[0] != "160000":
+        return None
+    modules = configparser.ConfigParser()
+    modules.read(sdk / ".gitmodules", encoding="utf-8")
+    for name in modules.sections():
+        if modules.get(name, "path", fallback=None) == relative_dir:
+            return modules.get(name, "url", fallback="").removesuffix(".git"), fields[1]
+    return None
+
+
+def missing_notice(relative_path: str, sdk: Path) -> str:
+    """Say what is absent, and where the text actually lives, instead of shipping a
+    notice collection that quietly omits a license."""
+    directory = str(Path(relative_path).parent)
+    origin = nested_submodule(sdk, "." if directory == "." else directory)
+    if origin is None:
+        return (
+            f"freeink-sdk/{relative_path} is not present in the pinned SDK checkout.\n"
+            "Identify its upstream source and license before publishing this release."
+        )
+    url, commit = origin
+    return (
+        f"freeink-sdk/{relative_path} is not present in the pinned SDK checkout.\n"
+        f"{directory} is a nested submodule of the SDK: {url} at {commit}. The firmware build does not "
+        "initialize nested submodules, so the notice exists only upstream.\n"
+        f"Fetch it from {url}/blob/{commit}/{Path(relative_path).name} before publishing: assets under "
+        "src/components/icons are generated from this icon set, so its notice has to travel with them. "
+        "This section records an incomplete collection: a run with --strict refuses to produce it. "
+        "See docs/ybx-release-packaging.md."
+    )
+
+
+def sdk_notices(sdk: Path, strict: bool = False) -> str:
+    """The notices the pinned SDK checkout carries, plus an explicit record for each
+    it does not, so the collection states what it is missing instead of hiding it."""
+    text = ""
+    for filename in SDK_NOTICES:
+        notice = sdk / filename
+        if notice.is_file():
+            text += section(f"FreeInk SDK/{filename}", notice.read_text(encoding="utf-8"))
+        elif strict:
+            raise ValueError(f"Missing SDK license notice: freeink-sdk/{filename}")
+        else:
+            text += section(f"FreeInk SDK/{filename} (absent)", missing_notice(filename, sdk))
+    return text
+
+
+def build_license(environment: str, repository: str, packages_dir: Path, strict: bool = False) -> str:
     revision = git("rev-parse", "HEAD")
     sdk_revision = git("rev-parse", "HEAD:freeink-sdk")
     if git("-C", "freeink-sdk", "rev-parse", "HEAD") != sdk_revision:
@@ -112,12 +176,7 @@ def build_license(environment: str, repository: str, packages_dir: Path) -> str:
     )
 
     sdk = PROJECT_DIR / "freeink-sdk"
-    for filename in (
-        "LICENSE", "NOTICE", "libs/assets/Icons/lucide/LICENSE",
-        "libs/font/FreeInkFont/third_party/freetype/LICENSE.TXT",
-        "libs/font/FreeInkFont/third_party/freetype/FTL.TXT",
-    ):
-        text += section(f"FreeInk SDK/{filename}", (sdk / filename).read_text())
+    text += sdk_notices(sdk, strict)
     text += section(
         "FreeType credit",
         "This software is based in part on the work of the FreeType Team.",
@@ -174,8 +233,12 @@ def main() -> None:
         "--repository",
         default=os.environ.get("GITHUB_REPOSITORY", "crosspoint-reader/crosspoint-reader"),
     )
+    parser.add_argument(
+        "--strict", action="store_true",
+        help="fail on a notice the SDK checkout does not carry, instead of recording where to fetch it",
+    )
     args = parser.parse_args()
-    text = build_license(args.env, args.repository, args.packages_dir)
+    text = build_license(args.env, args.repository, args.packages_dir, args.strict)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(text, encoding="utf-8")
 
