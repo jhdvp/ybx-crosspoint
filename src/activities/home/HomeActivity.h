@@ -25,6 +25,9 @@ class HomeActivity final : public Activity {
   // on every home enter (each child-activity return re-runs onEnter).
   std::string ybxShelfDir;
   bool ybxShelfResolved = false;
+  // Home shows the YBX pairing card while the reader has no account and no
+  // book to continue. Recomputed on every enter, so pairing clears it.
+  bool ybxOnboarding = false;
   // One "update available" prompt per new cached plugin version; the popup is
   // drawn over whichever home layout is active.
   std::unique_ptr<OptionPopup> updateToast;
@@ -101,6 +104,7 @@ class HomeActivity final : public Activity {
   void onOpdsBrowserOpen();
   void onPluginsOpen();
   void onMoreOpen();
+  void openYbxAccount();
   void onYbxShelfOpen();
   void showUpdatePrompt();
 

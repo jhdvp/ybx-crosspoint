@@ -35,6 +35,7 @@
 #include "util/PluginHttp.h"
 #include "util/PluginLocations.h"
 #include "util/PluginUpdateCache.h"
+#include "util/YbxReadingData.h"
 
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
@@ -303,16 +304,25 @@ void HomeActivity::onEnter() {
 
   if (ybxHomeUi) {
     resolveGridCoverPaths();
-    ybxHomeUi->begin(recentBooks, slotItem() != HomeMenuItem::NONE, pluginUpdateCount);
+    // The card cannot appear on a home that has a book to continue, so the token
+    // read stays behind that check: needsOnboarding() would otherwise evaluate
+    // both of its arguments on every home enter.
+    const bool emptyShelf = recentBooks.empty();
+    const bool linked = !emptyShelf || ybx::readingConnectionState() == ybx::ReadingResult::Ok;
+    ybxOnboarding = ybxhome::needsOnboarding(linked, !emptyShelf);
+    ybxHomeUi->begin(recentBooks, slotItem() != HomeMenuItem::NONE, pluginUpdateCount, ybxOnboarding);
   }
 
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
 
   if (ybxHomeUi && initialMenuItem == HomeMenuItem::NONE)
-    selectorIndex = base == 0 ? 1 : ybxhome::actionForPosition(base, slotItem() != HomeMenuItem::NONE, 0);
+    selectorIndex = ybxOnboarding
+                        ? ybxhome::onboardingAction
+                        : base == 0 ? 1 : ybxhome::actionForPosition(base, slotItem() != HomeMenuItem::NONE, 0, false);
 
-  if (ybxHomeUi) selectorIndex = ybxhome::visibleSelection(selectorIndex, base, slotItem() != HomeMenuItem::NONE);
+  if (ybxHomeUi)
+    selectorIndex = ybxhome::visibleSelection(selectorIndex, base, slotItem() != HomeMenuItem::NONE, ybxOnboarding);
 
   // Trigger first update
   requestUpdate();
@@ -372,6 +382,10 @@ void HomeActivity::loop() {
   const auto& metrics = UITheme::getInstance().getMetrics();
 
   auto activateSelection = [this] {
+    if (ybxHomeUi && selectorIndex == ybxhome::onboardingAction) {
+      openYbxAccount();
+      return;
+    }
     if (ybxHomeUi && selectorIndex == ybxhome::statisticsAction(recentBooks.size(), slotItem() != HomeMenuItem::NONE)) {
       auto statistics = makeUniqueNoThrow<YbxStatisticsActivity>(renderer, mappedInput);
       if (statistics)
@@ -443,11 +457,7 @@ void HomeActivity::loop() {
     }
     const int accountChoice = nativeAppsChoice + (hasNativeApps ? 1 : 0);
     if (choice == accountChoice) {
-      auto account = makeUniqueNoThrow<YbxAccountActivity>(renderer, mappedInput);
-      if (account)
-        activityManager.replaceActivity(std::move(account));
-      else
-        GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
+      openYbxAccount();
       return;
     }
     if (!ybxShelfDir.empty()) choice -= 1;  // menu shifted by the shelf entry
@@ -461,8 +471,8 @@ void HomeActivity::loop() {
 
   if (ybxHomeUi) {
     const auto move = [this](int direction) {
-      selectorIndex =
-          ybxhome::moveSelection(selectorIndex, recentBooks.size(), slotItem() != HomeMenuItem::NONE, direction);
+      selectorIndex = ybxhome::moveSelection(selectorIndex, recentBooks.size(), slotItem() != HomeMenuItem::NONE,
+                                             ybxOnboarding, direction);
       requestUpdate();
     };
     buttonNavigator.onNext([&move] { move(1); });
@@ -476,7 +486,8 @@ void HomeActivity::loop() {
     }
     const int touched = ybxHomeUi->selectedAction(mappedInput);
     if (ybxHomeUi->app.invalidated()) requestUpdate();
-    if (touched >= 0 && touched <= ybxhome::statisticsAction(recentBooks.size(), slotItem() != HomeMenuItem::NONE)) {
+    if (touched == ybxhome::onboardingAction ||
+        (touched >= 0 && touched <= ybxhome::statisticsAction(recentBooks.size(), slotItem() != HomeMenuItem::NONE))) {
       selectorIndex = touched;
       activateSelection();
       return;
@@ -826,6 +837,14 @@ void HomeActivity::onMoreOpen() {
       ybxMore->show(StrId::STR_TOOL_MORE, WITHOUT_APPS, 4, 0, [this](int choice) { ybxMoreChoice = choice; });
   }
   requestUpdate();
+}
+
+void HomeActivity::openYbxAccount() {
+  auto account = makeUniqueNoThrow<YbxAccountActivity>(renderer, mappedInput);
+  if (account)
+    activityManager.replaceActivity(std::move(account));
+  else
+    GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
 }
 
 void HomeActivity::onYbxShelfOpen() {
