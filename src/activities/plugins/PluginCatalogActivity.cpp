@@ -2601,7 +2601,7 @@ void PluginCatalogActivity::rebuildRowItems() {
       if (list.parent == currentGroup) addRow(list.title.c_str(), nullptr, list.url.empty() ? ">" : nullptr);
     }
   } else {
-    if (prevRowVisible()) addRow(tr(STR_PREV_PAGE), nullptr, ">");
+    if (prevRowVisible()) addRow(tr(STR_PREV_PAGE), nullptr, "<");
     for (const auto& entry : items) {
       const char* value = entry.isDir
                               ? ">"
