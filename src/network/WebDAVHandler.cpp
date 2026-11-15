@@ -94,18 +94,11 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
     }
 
   } else if (raw.status == RAW_END) {
-    if (_putFile) _putFile.close();
+    // close() writes the final size: a failed close must not replace the original.
+    if (_putFile && !_putFile.close()) _putOk = false;
     if (_putOk) {
       String tempPath = _putPath + ".davtmp";
-      if (_putExisted) Storage.remove(_putPath.c_str());
-      HalFile tmp = Storage.open(tempPath.c_str());
-      if (tmp) {
-        _putOk = tmp.rename(_putPath.c_str());
-        tmp.close();
-      } else {
-        _putOk = false;
-      }
-      if (!_putOk) Storage.remove(tempPath.c_str());
+      _putOk = Storage.replaceFile(tempPath.c_str(), _putPath.c_str());
     }
     LOG_DBG("DAV", "PUT END: %u bytes, ok=%d", raw.totalSize, _putOk);
 
@@ -404,7 +397,8 @@ void WebDAVHandler::handlePut(WebServer& s) {
 
   if (!_putOk) {
     String tempPath = path + ".davtmp";
-    Storage.remove(tempPath.c_str());
+    // A failed replace may already have removed the original; the temp is then the only copy.
+    if (!_putExisted || Storage.exists(path.c_str())) Storage.remove(tempPath.c_str());
     s.send(500, "text/plain", "Write failed - incomplete upload or disk full");
     return;
   }
@@ -658,7 +652,10 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   while (srcFile.available()) {
     resetTaskWatchdogIfSubscribed();
     int bytesRead = srcFile.read(buf, sizeof(buf));
-    if (bytesRead <= 0) break;
+    if (bytesRead <= 0) {
+      copyOk = bytesRead == 0;
+      break;
+    }
     size_t written = dstFile.write(buf, bytesRead);
     if (written != (size_t)bytesRead) {
       copyOk = false;
