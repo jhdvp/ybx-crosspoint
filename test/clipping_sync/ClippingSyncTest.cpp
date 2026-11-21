@@ -52,6 +52,11 @@ void reset() {
   syncCredentials.enabled = true;
   syncCredentials.customHeaders.clear();
 }
+// Mirrors syncEngine::run for clippings alone.
+bool runClippings() {
+  if (!syncCredentials.enabled) return true;
+  return clippingSync::run(book, "hash");
+}
 void released() {
   auto* scratch = buildscratch::claim(32768);
   assert(scratch == framebuffer.data());
@@ -86,7 +91,7 @@ void maximumTextRoundTrip() {
   fake::remoteResponse.clear();
   serializeJson(response, fake::remoteResponse);
   assert(fake::remoteResponse.size() > 24 * 1024);
-  assert(clippingSync::run(book, "hash"));
+  assert(runClippings());
   released();
   assert(fake::uploads.size() == 1);
   assert(fake::uploads.front().size() > 8 * 1024);
@@ -114,13 +119,14 @@ void everyRequestSendsAuthHeaders(const SyncCredentials::Header& custom, const s
 #endif
   add("kept");
   add("removed");
-  assert(clippingSync::run(book, "hash"));  // Probe, two uploads, pull.
+  assert(runClippings());  // Probe, two uploads, pull.
   released();
   assert(CLIPPINGS.loadForBook(book, "", "", "epub"));
   assert(CLIPPINGS.removeClippingAt(1));
   CLIPPINGS.unload();
   fake::uploads.clear();
   fake::headers.clear();
+  fake::requests = 0;
   assert(clippingSync::run(book, "hash"));  // Probe, delete, pull.
   released();
   assert(fake::uploads.size() == 1);
@@ -298,12 +304,12 @@ int main() {
     if (failure == 0) fake::failHttpAt = 0;
     if (failure == 1) fake::incomplete = true;
     if (failure == 2) fake::remoteResponse.assign(32768, 'x');
-    assert(!clippingSync::run(book, "hash"));
+    assert(!runClippings());
     released();
   }
   reset();
   fake::failAlloc = 0;
-  assert(!clippingSync::run(book, "hash"));
+  assert(!runClippings());
   released();
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
   reset();
@@ -336,7 +342,7 @@ int main() {
   buildscratch::reclaim();
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
   reset();
-  assert(!clippingSync::run(book, "hash"));  // Missing loan must fail safely.
+  assert(!runClippings());  // Missing loan must fail safely.
   assert(fake::requests == 0);
 #endif
   std::puts("Clipping sync tests passed");
