@@ -319,6 +319,12 @@ void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* top
   }
 }
 
+namespace {
+// headerBand moves the band's top edge by this amount so the status row starts
+// at HEADER_STATUS_TOP on every theme. Bezel clearance stays in headerOffsetY.
+int headerBandTopShift() { return BaseTheme::HEADER_STATUS_TOP - UITheme::getInstance().getMetrics().topPadding; }
+}  // namespace
+
 // Slightly inside the side padding: the battery's boxed glyph and the clock
 // digits read wider than text/cover ink on the same line, so flush placement
 // looks like it overhangs the content columns.
@@ -369,12 +375,17 @@ void BaseTheme::applyHeaderStatus(const GfxRenderer& renderer, freeink::ui::Head
   props.leadingSize = headerButtonSize;
   props.trailingSize = headerButtonSize;
   props.leadingStyles = freeink::ui::plainStyles(freeink::ui::Paint::solid(freeink::ui::Color::Black));
-  props.actionOffsetY = static_cast<int16_t>(strip + (bandHeight - strip - headerButtonSize) / 2 - 4 + opticalDrop);
-  // Shift the title's band-centered box down by half the strip: its center
-  // lands on the below-strip region's midline with the buttons.
-  // headerBand lowers only the band's top edge, which moves a centered title
-  // half as far as the buttons; the second half keeps the title on their line.
-  props.titleOffsetY = static_cast<int16_t>(strip / 2 + BoardConfig::ACTIVE.headerOffsetY / 2);
+  // Only the status row moves to the shared slot. The title and buttons keep
+  // the theme's own layout: they center below the theme's strip height, and
+  // the band-top shift is taken back out (in full for the top-relative
+  // buttons, half for the band-centered title).
+  const int16_t contentStrip = static_cast<int16_t>(metrics.batteryBarHeight);
+  const int shift = headerBandTopShift();
+  props.actionOffsetY =
+      static_cast<int16_t>(contentStrip + (bandHeight - contentStrip - headerButtonSize) / 2 - 4 + opticalDrop - shift);
+  // headerBand lowers only the band's top edge by headerOffsetY, which moves a
+  // centered title half as far as the buttons; the second half goes here.
+  props.titleOffsetY = static_cast<int16_t>(contentStrip / 2 + (BoardConfig::ACTIVE.headerOffsetY - shift) / 2);
   status.stripHeight = strip;
   status.clockCentered = metrics.headerClockCentered;
 
@@ -394,7 +405,10 @@ freeink::ui::Rect BaseTheme::headerBand(const GfxRenderer& renderer, const freei
   renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
   const auto l = static_cast<int16_t>(left);
   const auto r = static_cast<int16_t>(right);
-  const int16_t offset = BoardConfig::ACTIVE.headerOffsetY;
+  // Move the top edge to the shared status slot without moving the header's
+  // bottom edge or changing the available content area below it.
+  const int16_t shift = static_cast<int16_t>(headerBandTopShift());
+  const int16_t offset = static_cast<int16_t>(BoardConfig::ACTIVE.headerOffsetY + shift);
   props.bleed = freeink::ui::Insets{0, r, 0, l};
   // Only the status line sits up in the rounded corners; it alone gets their clearance.
   const int corner = BoardConfig::ACTIVE.cornerRadius;
