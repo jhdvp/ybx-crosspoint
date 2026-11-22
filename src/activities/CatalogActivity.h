@@ -40,6 +40,9 @@ class CatalogActivity : public UiListActivity {
   // storage-failure text; catalog code overrides it before returning
   // FILE_ERROR for a non-storage cause (reset at the next beginDownload).
   StrId downloadFileError = StrId::STR_WRITE_FAILED;
+  // Error status the server sent to the last downloadFile() GET; 0 when it
+  // sent none (success, no answer, or a local failure). Read it right after the call.
+  int lastDownloadStatus = 0;
 
   virtual void startBrowse() = 0;
   virtual void retryBrowse() { startBrowse(); }
@@ -60,7 +63,8 @@ class CatalogActivity : public UiListActivity {
            state == State::LOADING || state == State::DOWNLOADING || state == State::AUTH;
   }
   static bool wifiConnected();
-  void fail(StrId message);
+  // `detail` (e.g. "HTTP 404") follows the message when not empty.
+  void fail(StrId message, const std::string& detail = {});
   // Shows the certificate/clock explanation when the last request failed on
   // transport trust; false (nothing shown) for ordinary failures.
   bool failTlsIfAny();
@@ -69,7 +73,8 @@ class CatalogActivity : public UiListActivity {
   void launchWifiSelection();
   void launchSearch();
   void beginDownload(const std::string& title);
-  void finishDownload(HttpDownloader::DownloadError result);
+  // `detail` (e.g. "HTTP 404") follows the failure message when not empty.
+  void finishDownload(HttpDownloader::DownloadError result, const std::string& detail = {});
   // postBody non-null turns the transfer into a POST of that body (e.g. an
   // LCP license to the fulfillment service), with postContentType as its
   // Content-Type. Same heap gating and cancel/progress pump either way.
