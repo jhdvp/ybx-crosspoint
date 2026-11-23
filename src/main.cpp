@@ -677,7 +677,7 @@ void setupDisplayAndFonts(bool seamless = false, bool sdAvailable = true) {
 
   // A missing card must not start the SD font scanner. Built-in fonts suffice
   // for the recovery screen; a successful retry restarts the normal boot.
-  if (sdAvailable) sdFontSystem.begin(renderer);
+  if (sdAvailable) sdFontSystem.begin(renderer, smallFontFamily, ui10FontFamily, ui12FontFamily);
 
   LOG_DBG("MAIN", "Fonts setup");
 }

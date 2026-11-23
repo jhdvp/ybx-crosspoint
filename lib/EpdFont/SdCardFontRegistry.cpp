@@ -475,7 +475,7 @@ void SdCardFontRegistry::scanRoot(const char* rootPath) {
     return;
   }
 
-  char nameBuffer[128];
+  char nameBuffer[FAMILY_NAME_CAPACITY];
   while (true) {
     HalFile entry = root.openNextFile();
     if (!entry) break;
