@@ -63,6 +63,17 @@ TEST(ReaderSession, EndOfBookMenuIsNotAReadablePage) {
   EXPECT_EQ(summary.endProgressBp, 10000u);
 }
 
+TEST(ReaderSession, SkipToEndClosesTheLastContentDwellWithoutARegularTurn) {
+  ReaderSession session;
+  anchor(session, 1000, 100, 9000);
+  session.onRenderComplete(6000, 105, 10000, false);
+  session.finish(36000, 135, 10000);
+
+  const ReaderSessionSummary summary = session.summary();
+  EXPECT_EQ(summary.durationSeconds, 5u);
+  EXPECT_EQ(summary.endProgressBp, 9000u);
+}
+
 TEST(ReaderSession, SessionNeedsFiveSeconds) {
   ReaderSession shortSession;
   anchor(shortSession, 1000, 100, 1000);

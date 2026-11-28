@@ -50,8 +50,11 @@ void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t t
     pendingTurn = false;
     return;
   }
-  if (pendingTurn && hasAnchor) {
-    addInterval((monotonicMs - anchorMs) / 1000, anchorEpoch, anchorProgress, progress);
+  if (hasAnchor && (pendingTurn || !contentPage)) {
+    // A skip can leave the last content page without an ordinary page-turn
+    // callback. Close that dwell before a non-content screen clears its anchor.
+    addInterval((monotonicMs - anchorMs) / 1000, anchorEpoch, anchorProgress,
+                (contentPage || pendingTurn) ? progress : anchorProgress);
   }
   if (!contentPage) {
     hasAnchor = false;
