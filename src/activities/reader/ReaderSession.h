@@ -28,7 +28,7 @@ class ReaderSession {
   // A successful ordinary page turn happened since the previous render.
   // Skips and failed turns pass false: they close no interval.
   void noteTurn(bool succeeded);
-  void onRenderComplete(uint32_t monotonicMs, int64_t trustedEpoch, int progressBp);
+  void onRenderComplete(uint32_t monotonicMs, int64_t trustedEpoch, int progressBp, bool contentPage = true);
   // Another screen took the page (menu, dictionary, sync): the dwell on the
   // current page is reading up to this instant, the covered span is not.
   // Repeated calls while covered add nothing.

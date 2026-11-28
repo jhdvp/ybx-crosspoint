@@ -35,18 +35,28 @@ void ReaderSession::anchorAt(const uint32_t monotonicMs, const int64_t trustedEp
   hasAnchor = true;
 }
 
-void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t trustedEpoch, const int progressBp) {
+void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t trustedEpoch, const int progressBp,
+                                     const bool contentPage) {
   const uint16_t progress = clampProgress(progressBp);
   if (covered) {
     // The screen came back: the covered span is not reading time, so this
     // render starts the dwell instead of closing one.
-    anchorAt(monotonicMs, trustedEpoch, progress);
+    if (contentPage) {
+      anchorAt(monotonicMs, trustedEpoch, progress);
+    } else {
+      hasAnchor = false;
+    }
     covered = false;
     pendingTurn = false;
     return;
   }
   if (pendingTurn && hasAnchor) {
     addInterval((monotonicMs - anchorMs) / 1000, anchorEpoch, anchorProgress, progress);
+  }
+  if (!contentPage) {
+    hasAnchor = false;
+    pendingTurn = false;
+    return;
   }
   // A redraw without a page turn (full refresh, forced refresh) keeps the
   // anchor: the page never changed, so the time since the last page change is

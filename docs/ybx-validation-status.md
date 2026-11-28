@@ -99,10 +99,12 @@ this worktree keeps no build logs.
 - A `start_time` back-computed after a late clock sync is an estimate: the
   first epoch the session saw, minus the seconds already counted. It inherits
   any clock error and treats the counted dwells as contiguous.
-- Only a screen that takes the activity (menu, dictionary, bookmarks, clipping,
-  KOSync, frontlight panel) is excluded from reading time. Overlays the reader
-  draws itself — the load-failure popup, the end-of-book suggestions — still
-  count as reading.
+- Screens that take the activity (menu, dictionary, bookmarks, clipping,
+  KOSync, frontlight panel) are excluded from reading time. The end-of-book
+  suggestions screen is also excluded: its render closes the last visible
+  content-page interval and clears the reading anchor. Reader-drawn overlays
+  over the current page, such as the load-failure popup, remain in that page's
+  interval.
 - No device flashing, hardware validation, release or PR is part of these checks.
 
 ## Native KOSync setup after pairing — 28 October 2026
