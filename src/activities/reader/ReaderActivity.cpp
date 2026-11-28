@@ -332,7 +332,7 @@ void ReaderActivity::render(RenderLock&&) {
     renderer.displayBuffer();
     onEndOfBookRendered();
     markPageRendered();
-    readerSession.onRenderComplete(millis(), trustedtime::trustedNow(), getProgressBasisPoints());
+    readerSession.onRenderComplete(millis(), trustedtime::trustedNow(), getProgressBasisPoints(), false);
     return;
   }
 

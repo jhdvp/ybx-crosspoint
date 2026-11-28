@@ -93,6 +93,10 @@ top of the page — the reader menu, dictionary, bookmarks, clipping list,
 KOSync or the frontlight panel — does: its dwell closes when the page loses
 focus and the render after the screen returns opens the next one, so time
 spent in those screens is not reading time.
+The end-of-book suggestions screen is not a content page: entering it closes
+the pending interval for the last visible content page and clears the anchor.
+Its dwell adds no reading time, though the eligible interval on the last page
+can still be included.
 
 `start_time` is `0` when the device clock was never set; the session is still
 reported, and the envelope `event.ts` carries the same uncertainty. Both

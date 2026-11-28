@@ -51,6 +51,39 @@ TEST(ReaderSession, TrailingIntervalCountsAtExitOrSleep) {
   EXPECT_TRUE(session.isEmitWorthy());
 }
 
+TEST(ReaderSession, EndOfBookMenuIsNotAReadablePage) {
+  ReaderSession session;
+  anchor(session, 1000, 100, 9000);
+  session.noteTurn(true);
+  session.onRenderComplete(6000, 105, 10000, false);
+  session.finish(36000, 135, 10000);
+
+  const ReaderSessionSummary summary = session.summary();
+  EXPECT_EQ(summary.durationSeconds, 5u);
+  EXPECT_EQ(summary.endProgressBp, 10000u);
+}
+
+TEST(ReaderSession, FinalContentDwellUsesLateTrustedClock) {
+  ReaderSession session;
+  session.onRenderComplete(1000, 0, 9000, true);
+  session.onRenderComplete(6000, 105, 9000, false);
+
+  const ReaderSessionSummary summary = session.summary();
+  EXPECT_EQ(summary.durationSeconds, 5u);
+  EXPECT_EQ(summary.startEpoch, 100);
+}
+
+TEST(ReaderSession, SkipToEndClosesTheLastContentDwellWithoutARegularTurn) {
+  ReaderSession session;
+  anchor(session, 1000, 100, 9000);
+  session.onRenderComplete(6000, 105, 10000, false);
+  session.finish(36000, 135, 10000);
+
+  const ReaderSessionSummary summary = session.summary();
+  EXPECT_EQ(summary.durationSeconds, 5u);
+  EXPECT_EQ(summary.endProgressBp, 9000u);
+}
+
 TEST(ReaderSession, SessionNeedsFiveSeconds) {
   ReaderSession shortSession;
   anchor(shortSession, 1000, 100, 1000);
