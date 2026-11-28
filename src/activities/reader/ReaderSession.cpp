@@ -53,7 +53,15 @@ void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t t
   if (hasAnchor && (pendingTurn || !contentPage)) {
     // A skip can leave the last content page without an ordinary page-turn
     // callback. Close that dwell before a non-content screen clears its anchor.
-    addInterval((monotonicMs - anchorMs) / 1000, anchorEpoch, anchorProgress,
+    const uint32_t elapsed = (monotonicMs - anchorMs) / 1000;
+    int64_t intervalEpoch = anchorEpoch;
+    if (!contentPage && intervalEpoch == 0 && trustedEpoch > 0) {
+      // The transition supplies the first trusted clock. Date this final
+      // content dwell from its start, while addInterval still backs up across
+      // any earlier counted intervals in the session.
+      intervalEpoch = trustedEpoch - static_cast<int64_t>(elapsed);
+    }
+    addInterval(elapsed, intervalEpoch, anchorProgress,
                 (contentPage || pendingTurn) ? progress : anchorProgress);
   }
   if (!contentPage) {
