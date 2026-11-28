@@ -28,10 +28,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-format-21
 
-      - name: Run clang-format
+      - name: Check clang-format on changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          PATH="/usr/lib/llvm-21/bin:$PATH" ./bin/clang-format-fix
-          git diff --exit-code || (echo "Please run 'bin/clang-format-fix' to fix formatting issues" && exit 1)
+          git fetch --no-tags origin "$BASE_SHA"
+          mapfile -t files < <(git diff --name-only --diff-filter=ACM "$BASE_SHA"...HEAD \
+            | grep -E '\.(c|cpp|h|hpp)$' \
+            | grep -v -E '^lib/EpdFont/builtinFonts/' \
+            | grep -v -E '^lib/Epub/Epub/hyphenation/generated/' \
+            | grep -v -E '^lib/uzlib/' \
+            | grep -v -E '^lib/miniz/third_party/' || true)
+          if ((${#files[@]})); then
+            PATH="/usr/lib/llvm-21/bin:$PATH" clang-format-21 --dry-run --Werror -style=file "${files[@]}"
+          fi
 
   cppcheck:
     # Ubuntu 26.04 removed libpcre3; pioarduino's cppcheck still links libpcre.so.3.
