@@ -403,12 +403,14 @@ void TtfEpdFont::releaseResidentCaches() {
     // Shed the lazy bold/italic/bold-italic faces entirely; they re-init on the
     // next glyph fault for that style.
     if (i == 0) continue;
-    if (master_) {
+    TtfEpdFont* faceOwner = master_ ? master_ : this;
+    if (faceOwner->faceLocks_[i] > 0) continue;
+    // Variants borrow the root's FtFont objects; only the owning storage may deinit.
+    if (master_ || f.ft != &f.ftStorage_) {
       f.inited = false;
       f.ready = false;
       continue;
     }
-    if (faceLocks_[i] > 0) continue;
     if (f.inited) {
       f.ft->deinit();
       f.inited = false;
