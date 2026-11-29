@@ -94,14 +94,25 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def securenet_worktree_clean(sdk):
+    result = subprocess.run(
+        ["git", "-C", str(sdk), "status", "--porcelain", "--untracked-files=all", "--",
+         "libs/network/SecureNet"],
+        capture_output=True, text=True,
+    )
+    return result.returncode == 0 and not result.stdout.strip()
+
+
 def committed_patch_applied(sdk):
     result = subprocess.run(["git", "-C", str(sdk), "rev-parse", "HEAD"], capture_output=True, text=True)
     if result.returncode or result.stdout.strip() != COMMITTED_PATCHED_SDK:
         return False
-    return all(
+    if not all(
         (sdk / relative).is_file() and digest(sdk / relative) == expected
         for relative, expected in COMMITTED_PATCHED_FILES.items()
-    )
+    ):
+        return False
+    return securenet_worktree_clean(sdk)
 
 
 def applied_stages(sdk):

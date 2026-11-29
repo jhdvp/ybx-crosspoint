@@ -574,7 +574,8 @@ void WebDAVHandler::handleMove(WebServer& s) {
   const bool success = ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str());
 
   if (success) {
-    if (!dstExists) sleepImageChanged(dstPath.c_str());
+    sleepImageChanged(dstPath.c_str());
+    if (dstExists) clearBookCache(dstPath.c_str());
     s.send(dstExists ? 204 : 201);
   } else {
     s.send(500, "text/plain", "Move failed");

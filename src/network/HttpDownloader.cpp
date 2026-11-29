@@ -127,6 +127,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
 }
 
 bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData, const FetchOptions& options) {
+  if (options.wwwAuthenticateOut) options.wwwAuthenticateOut->clear();
   // OPDS fetches need what fetchResumable withholds: the final HTTP status
   // and a 401 body (auth documents are served as 401 bodies). Direct GET with
   // a manual redirect loop; catalog feeds are small enough that Range resume
@@ -143,7 +144,6 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
   const std::string startOrigin = freeink::fetchOrigin(url);
   int status = 0;
   bool sinkStopped = false;
-  if (options.wwwAuthenticateOut) options.wwwAuthenticateOut->clear();
   for (int hop = 0; hop <= MAX_REDIRECTS; ++hop) {
     if ((options.shouldAbort && options.shouldAbort()) ||
         !tlspolicy::ensureClockFor(current, options.timeoutMs, options.shouldAbort)) {

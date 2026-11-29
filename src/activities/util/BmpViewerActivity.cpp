@@ -429,7 +429,8 @@ void BmpViewerActivity::doSetSleepCover() {
   }
 
   if (success) {
-    sleepImageChanged(destination);
+    // Transparent overlays are decoded directly and do not use sleep_*.bmp caches.
+    if (!transparentMode) sleepImageChanged(destination);
     if (!transparentMode) SETTINGS.sleepScreen = CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM;
     SETTINGS.saveToFile();
     GUI.drawPopup(renderer, tr(STR_DONE));
