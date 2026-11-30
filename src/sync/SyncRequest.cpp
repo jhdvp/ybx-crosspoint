@@ -5,11 +5,38 @@
 #include <KOReaderCredentialStore.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <mbedtls/sha256.h>
 #include <strings.h>
 
 #include <cstring>
 
 #include "network/TlsTransport.h"
+
+namespace {
+std::string credentialFingerprint() {
+  const std::string& password = KOREADER_STORE.getPassword();
+  unsigned char digest[32] = {};
+  if (mbedtls_sha256(reinterpret_cast<const unsigned char*>(password.data()), password.size(), digest, 0) != 0) {
+    LOG_ERR("SYNC", "Cannot fingerprint sync credentials");
+    // Keep identity changes visible even if the crypto backend is unavailable.
+    uint64_t fallback = 14695981039346656037ull;
+    for (const unsigned char byte : password) {
+      fallback ^= byte;
+      fallback *= 1099511628211ull;
+    }
+    memcpy(digest, &fallback, sizeof(fallback));
+  }
+  // 128 bits are enough to distinguish pairings without storing the reader key
+  // or the reusable MD5 auth hash sent to the server.
+  constexpr char hex[] = "0123456789abcdef";
+  std::string fingerprint(32, '0');
+  for (size_t i = 0; i < 16; ++i) {
+    fingerprint[i * 2] = hex[digest[i] >> 4];
+    fingerprint[i * 2 + 1] = hex[digest[i] & 0x0f];
+  }
+  return fingerprint;
+}
+}  // namespace
 
 SyncRequest::SyncRequest() {
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
@@ -33,7 +60,10 @@ bool SyncRequest::ready() const {
   return buffer && http && heap.freeBytes >= 40000 && heap.largestBlockBytes >= 20000;
 }
 
-std::string SyncRequest::account() { return KOREADER_STORE.getUsername() + "@" + KOREADER_STORE.getBaseUrl(); }
+std::string SyncRequest::account() {
+  const std::string fingerprint = credentialFingerprint();
+  return KOREADER_STORE.getUsername() + "@" + KOREADER_STORE.getBaseUrl() + "#" + fingerprint;
+}
 
 bool SyncRequest::supportsDeltaSync(const std::string& url) {
   JsonDocument doc;

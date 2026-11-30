@@ -84,10 +84,19 @@ void syncEngine::sleepBookMoved(const std::string& from, const std::string& to) 
   if (sleepBook && sleepBook->path == from) sleepBook->path = to;
 }
 
-bool syncEngine::sleepSyncPending() { return sleepBook.has_value(); }
+bool syncEngine::sleepSyncPending() {
+  if (!sleepBook) return false;
+  if (syncAllowed()) return true;
+  sleepBook.reset();
+  return false;
+}
 
 bool syncEngine::prepareSleepSync() {
   if (!sleepBook) return false;
+  if (!syncAllowed()) {
+    sleepBook.reset();
+    return false;
+  }
   // Metadata only, as the manual sync does: no CSS, and no cache rebuild when it is missing.
   auto epub = std::make_shared<Epub>(sleepBook->path, "/.crosspoint");
   epub->setupCacheDir();
@@ -103,6 +112,11 @@ bool syncEngine::prepareSleepSync() {
 
 void syncEngine::syncOnSleep() {
   if (!sleepBook) return;
+  if (!syncAllowed()) {
+    LOG_INF("SYNC", "Sync on sleep skipped: sync is not allowed");
+    sleepBook.reset();
+    return;
+  }
   const SleepBook book = std::move(*sleepBook);
   sleepBook.reset();
   KOReaderProgress progress = book.progress;

@@ -6,6 +6,7 @@
 #include <PersistableStore.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "BookmarkUtil.h"
 
@@ -17,6 +18,23 @@ void readSyncState(const JsonDocument& doc, BookmarkFile::SyncState& state) {
   for (JsonVariantConst item : doc["del"].as<JsonArrayConst>()) {
     uint64_t id;
     if (BookmarkUtil::parseSyncId(item | "", id)) state.deleted.push_back(id);
+  }
+  for (JsonObjectConst scope : doc["pending"].as<JsonArrayConst>()) {
+    BookmarkFile::DeletionScope pending;
+    pending.account = scope["acct"] | "";
+    for (JsonVariantConst item : scope["del"].as<JsonArrayConst>()) {
+      uint64_t id;
+      if (BookmarkUtil::parseSyncId(item | "", id)) pending.deleted.push_back(id);
+    }
+    if (!pending.account.empty() && !pending.deleted.empty()) state.pending.push_back(std::move(pending));
+  }
+}
+
+void writeDeletions(JsonArray items, const std::vector<uint64_t>& deleted) {
+  for (const uint64_t id : deleted) {
+    char hex[BookmarkUtil::SYNC_ID_HEX_SIZE];
+    BookmarkUtil::formatSyncId(id, hex);
+    items.add(static_cast<const char*>(hex));  // const char* makes ArduinoJson copy the text
   }
 }
 
@@ -85,8 +103,8 @@ bool BookmarkFile::save(const std::string& bookPath, const std::vector<BookmarkE
 }
 
 bool BookmarkFile::saveSynced(const std::string& bookPath, const std::vector<BookmarkEntry>& bookmarks,
-                              const std::string& account) {
-  return write(bookPath, bookmarks, {{}, account});
+                              const std::string& account, const std::vector<DeletionScope>& pending) {
+  return write(bookPath, bookmarks, {{}, account, pending});
 }
 
 namespace {
@@ -124,16 +142,20 @@ bool write(const std::string& bookPath, const std::vector<BookmarkEntry>& bookma
     doc["acct"] = state.account;
   }
   if (!state.deleted.empty()) {
-    JsonArray del = doc["del"].to<JsonArray>();
-    for (const uint64_t id : state.deleted) {
-      char hex[BookmarkUtil::SYNC_ID_HEX_SIZE];
-      BookmarkUtil::formatSyncId(id, hex);
-      del.add(static_cast<const char*>(hex));  // const char* makes ArduinoJson copy the text
+    writeDeletions(doc["del"].to<JsonArray>(), state.deleted);
+  }
+  if (!state.pending.empty()) {
+    JsonArray pending = doc["pending"].to<JsonArray>();
+    for (const auto& scope : state.pending) {
+      JsonObject item = pending.add<JsonObject>();
+      item["acct"] = scope.account;
+      writeDeletions(item["del"].to<JsonArray>(), scope.deleted);
     }
   }
 
   // An incomplete or oversized document must not replace the file: the storage
-  // layer cannot read back more than 50,000 bytes.
+  // layer cannot read back more than 50,000 bytes. measureJson is the exact
+  // serialized file length (no terminator), so 50,000 bytes itself is valid.
   if (doc.overflowed() || measureJson(doc) > MAX_FILE_BYTES) {
     LOG_ERR("BKM", "Bookmark file too large or out of memory; not saved");
     return false;

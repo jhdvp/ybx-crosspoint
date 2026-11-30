@@ -17,6 +17,7 @@
 #include "sync/SyncRequest.h"
 #include "util/BookmarkFile.h"
 #include "util/BookmarkUtil.h"
+#include "util/YbxKosync.h"
 
 // The KOSync progress client and document ids are replaced by fakes: the engine's sequencing is under test.
 std::vector<std::string> progressFetches;
@@ -58,6 +59,19 @@ BookmarkEntry bookmark(const std::string& xpath, const bool synced) {
   return entry;
 }
 
+void resetSyncState() {
+  fake::reset();
+  syncCredentials.username = "reader";
+  syncCredentials.password = "pass";
+  syncCredentials.baseUrl = "https://sync.test";
+  syncCredentials.serverType = KOReaderServerType::CROSSPOINT;
+  syncCredentials.enabled = true;
+  syncCredentials.customHeaders.clear();
+  ybxkosync::testEnabled = true;
+  ybxkosync::testActive = true;
+  ybxkosync::testNativeAccount = true;
+}
+
 size_t acceptedCount(const std::string& body) {
   JsonDocument doc;
   deserializeJson(doc, body);
@@ -65,7 +79,7 @@ size_t acceptedCount(const std::string& body) {
 }
 
 void localDeletionIsRemembered() {
-  fake::reset();
+  resetSyncState();
   // Never synced: nothing to tell a server.
   assert(BookmarkFile::save(book, {bookmark("/unsynced", false)}));
   assert(BookmarkFile::save(book, {}));
@@ -87,7 +101,7 @@ void localDeletionIsRemembered() {
 }
 
 void bookmarksMerge() {
-  fake::reset();
+  resetSyncState();
   uploads.clear();
   const std::string account = SyncRequest::account() + "#" + document;
   BookmarkEntry renamed = bookmark("/renamed-there", true);
@@ -162,8 +176,171 @@ void bookmarksMerge() {
   syncCredentials.username = "reader";
 }
 
+void documentChangeRetainsPendingDeletions() {
+  resetSyncState();
+  const std::string firstDocument(32, 'a');
+  const std::string secondDocument(32, 'b');
+  const std::string firstAccount = SyncRequest::account() + "#" + firstDocument;
+  assert(BookmarkFile::saveSynced(book, {bookmark("/kept", true), bookmark("/removed", true)}, firstAccount));
+  assert(BookmarkFile::save(book, {bookmark("/kept", true)}));
+
+  uploads.clear();
+  fake::server = [](const std::string& method, const std::string&, const std::string& body) -> std::string {
+    if (method == "PUT") {
+      uploads.push_back(body);
+      return "{\"accepted\":" + std::to_string(acceptedCount(body)) + "}";
+    }
+    return "{\"sync_version\":2,\"cursor\":0,\"more\":false,\"items\":[]}";
+  };
+  SyncRequest sync;
+  assert(bookmarkSync::run(sync, book, secondDocument));
+
+  JsonDocument persisted;
+  const auto& stored = fake::files[BookmarkUtil::getBookmarkPath(book)]->bytes;
+  assert(!deserializeJson(persisted, std::string(stored.begin(), stored.end())));
+  assert(persisted["pending"].size() == 1);
+  assert(persisted["pending"][0]["acct"].as<std::string>() == firstAccount);
+  assert(persisted["pending"][0]["del"][0].as<std::string>() == hexId("/removed"));
+
+  uploads.clear();
+  assert(bookmarkSync::run(sync, book, firstDocument));
+  assert(uploads.size() == 2);
+  assert(uploads[0] == "{\"items\":[{\"id\":\"" + hexId("/removed") + "\",\"deleted\":1}]}");
+  assert(uploads[1].find("\"xpath\":\"/kept\"") != std::string::npos);
+
+  BookmarkFile::SyncState state;
+  std::vector<BookmarkEntry> bookmarks;
+  assert(BookmarkFile::load(book, bookmarks, &state));
+  assert(state.deleted.empty());
+  assert(state.pending.empty());
+}
+
+void accountIdentityTracksPairingChanges() {
+  resetSyncState();
+  const std::string first = SyncRequest::account();
+  syncCredentials.password = "rotated-reader-key";
+  const std::string second = SyncRequest::account();
+  assert(first != second);
+  assert(first.find("rotated-reader-key") == std::string::npos);
+  assert(second.find("rotated-reader-key") == std::string::npos);
+}
+
+void pairingChangeResetsBookmarkSyncState() {
+  resetSyncState();
+  syncCredentials.password = "reader-key-one";
+  const std::string firstAccount = SyncRequest::account() + "#" + document;
+  assert(BookmarkFile::saveSynced(book, {bookmark("/paired", true)}, firstAccount));
+
+  syncCredentials.password = "reader-key-two";
+  uploads.clear();
+  fake::server = [](const std::string& method, const std::string&, const std::string& body) -> std::string {
+    if (method == "PUT") {
+      uploads.push_back(body);
+      return "{\"accepted\":" + std::to_string(acceptedCount(body)) + "}";
+    }
+    return "{\"sync_version\":2,\"cursor\":0,\"more\":false,\"items\":[]}";
+  };
+  SyncRequest sync;
+  assert(bookmarkSync::run(sync, book, document));
+  assert(uploads.size() == 1);
+  assert(uploads[0].find("\"xpath\":\"/paired\"") != std::string::npos);
+}
+
+void pairingChangeResetsReadingSessionOffset() {
+  resetSyncState();
+  syncCredentials.password = "reader-key-one";
+  assert(readingSessionLog::append(document, book, "Paired", 1700000000, 600, 0, 0));
+  int requests = 0;
+  fake::server = [&](const std::string& method, const std::string&, const std::string&) -> std::string {
+    assert(method == "PUT");
+    ++requests;
+    return "{\"accepted_session_ids\":[\"1700000000-a0a1a2a3a4a5\"]}";
+  };
+  SyncRequest sync;
+  assert(readingSessionLog::upload(sync));
+  assert(requests == 1);
+
+  syncCredentials.password = "reader-key-two";
+  assert(readingSessionLog::upload(sync));
+  assert(requests == 2);
+}
+
+void nativeOptOutStopsAllNetworkIo() {
+  resetSyncState();
+  syncCredentials.enabled = false;  // Sync Clippings off; progress sync is the remaining path.
+  ybxkosync::testEnabled = false;
+  ybxkosync::testActive = false;
+  ybxkosync::testNativeAccount = true;
+  int requests = 0;
+  fake::server = [&](const std::string&, const std::string&, const std::string&) -> std::string {
+    ++requests;
+    return "{\"sync_version\":2,\"cursor\":0,\"more\":false,\"items\":[]}";
+  };
+
+  assert(!syncEngine::syncAllowed());
+  assert(syncEngine::pull(book, false).documentHash.empty());
+  assert(requests == 0);
+
+  // A hand-configured server remains usable while the native YBX switch is off.
+  ybxkosync::testNativeAccount = false;
+  assert(!syncEngine::pull(book, false).documentHash.empty());
+  assert(requests > 0);
+}
+
+void bookmarkFileSizeBoundaryIsExact() {
+  resetSyncState();
+  BookmarkEntry entry = bookmark("/boundary", true);
+  entry.summary.clear();
+  const std::string account = SyncRequest::account() + "#" + std::string(32, 'c');
+  assert(BookmarkFile::saveSynced(book, {entry}, account));
+  const auto path = BookmarkUtil::getBookmarkPath(book);
+  const size_t emptySummaryBytes = fake::files[path]->bytes.size();
+
+  for (const size_t target : {size_t{49999}, size_t{50000}}) {
+    assert(target > emptySummaryBytes);
+    entry.summary.assign(target - emptySummaryBytes, 'x');
+    assert(BookmarkFile::saveSynced(book, {entry}, account));
+    assert(fake::files[path]->bytes.size() == target);
+    std::vector<BookmarkEntry> loaded;
+    assert(BookmarkFile::load(book, loaded));
+    assert(loaded.size() == 1 && loaded[0].summary.size() == entry.summary.size());
+  }
+
+  const std::vector<uint8_t> previous = fake::files[path]->bytes;
+  entry.summary.assign(50001 - emptySummaryBytes, 'x');
+  assert(!BookmarkFile::saveSynced(book, {entry}, account));
+  assert(fake::files[path]->bytes == previous);
+}
+
+void invalidLinesConsumeTheScanBudget() {
+  resetSyncState();
+  assert(readingSessionLog::append(document, book, "Valid", 1700000000, 600, 0, 0));
+  auto& bytes = fake::files["/.crosspoint/reading_sessions.jsonl"]->bytes;
+  std::string invalid(250 * 9, 'x');
+  for (size_t i = 0; i < 250; ++i) invalid[i * 9 + 8] = '\n';
+  bytes.insert(bytes.begin(), invalid.begin(), invalid.end());
+
+  int requests = 0;
+  fake::server = [&](const std::string& method, const std::string&, const std::string&) -> std::string {
+    assert(method == "PUT");
+    ++requests;
+    return "{\"accepted_session_ids\":[\"1700000000-a0a1a2a3a4a5\"]}";
+  };
+  SyncRequest sync;
+  assert(readingSessionLog::upload(sync));
+  assert(requests == 0);
+
+  JsonDocument offset;
+  const auto& offsetBytes = fake::files["/.crosspoint/reading_sessions_sync.json"]->bytes;
+  assert(!deserializeJson(offset, std::string(offsetBytes.begin(), offsetBytes.end())));
+  assert(offset["offset"].as<size_t>() == 200 * 9);
+
+  assert(readingSessionLog::upload(sync));
+  assert(requests == 1);
+}
+
 void engineGatesEveryUpload() {
-  fake::reset();
+  resetSyncState();
   assert(BookmarkFile::save(book, {bookmark("/local", false)}));
   assert(readingSessionLog::append(document, book, "A \"quoted\" title", 1700000000, 600, 0, 0));
   syncCredentials.enabled = false;  // Sync Clippings off
@@ -215,7 +392,7 @@ void engineGatesEveryUpload() {
 }
 
 void sessionsUploadOnce() {
-  fake::reset();
+  resetSyncState();
   uploads.clear();
   bool acknowledge = false;
   fake::server = [&](const std::string& method, const std::string& url, const std::string& body) -> std::string {
@@ -259,13 +436,13 @@ void sessionsUploadOnce() {
   assert(uploads.size() == 2);
   JsonDocument first;
   deserializeJson(first, uploads[0]);
-  assert(first["device_id"] == "crosspoint-reader" && first["items"].size() == 20);
+  assert(first["device_id"] == "crosspoint-reader" && first["items"].size() == 19);
   assert(first["items"][0]["session_id"] == "1700000000-a0a1a2a3a4a5");
   assert(first["items"][0]["document"] == document);
   assert(uploads[0].find("title") == std::string::npos && uploads[0].find("/book.epub") == std::string::npos);
   assert(first["items"][0]["started_at"] == 1700000000 && first["items"][0]["ended_at"] == 1700000600);
   assert(first["items"][0]["seconds"] == 600 && first["items"][0]["utc_offset_minutes"].is<int>());
-  assert(acceptedCount(uploads[1]) == 3);
+  assert(acceptedCount(uploads[1]) == 4);
 
   uploads.clear();
   assert(readingSessionLog::upload(sync));
@@ -306,6 +483,13 @@ int main() {
   fake::syncHeap = 100000;  // room for the heap transfer buffer and TLS
   localDeletionIsRemembered();
   bookmarksMerge();
+  documentChangeRetainsPendingDeletions();
+  accountIdentityTracksPairingChanges();
+  pairingChangeResetsBookmarkSyncState();
+  pairingChangeResetsReadingSessionOffset();
+  nativeOptOutStopsAllNetworkIo();
+  bookmarkFileSizeBoundaryIsExact();
+  invalidLinesConsumeTheScanBudget();
   engineGatesEveryUpload();
   sessionsUploadOnce();
   summaryIsCutOnCharacterBoundary();

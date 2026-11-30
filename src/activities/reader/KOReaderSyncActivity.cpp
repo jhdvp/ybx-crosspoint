@@ -383,8 +383,8 @@ void KOReaderSyncActivity::onEnter() {
   app.on(ACTION_ROW, &KOReaderSyncActivity::onResultRow, this);
   app.setScreen(&KOReaderSyncActivity::resultScreen, this);
 
-  // Check for credentials first (plugin-events-only mode needs none).
-  if (!pluginEventsOnly && !KOREADER_STORE.hasCredentials()) {
+  // Check for credentials and the native YBX opt-out first (plugin-events-only mode needs neither).
+  if (!pluginEventsOnly && !syncEngine::syncAllowed()) {
     state = NO_CREDENTIALS;
     requestUpdate();
     return;

@@ -11,6 +11,7 @@
 #include "SyncRequest.h"
 #include "clippings/ClippingSync.h"
 #include "util/YbxDocumentIdentity.h"
+#include "util/YbxKosync.h"
 
 namespace {
 std::string documentIdFor(const std::string& bookPath, const DocumentMatchMethod method) {
@@ -64,8 +65,14 @@ std::string syncEngine::documentId(const std::string& bookPath) {
   return documentIdFor(bookPath, KOREADER_STORE.getMatchMethod());
 }
 
+bool syncEngine::syncAllowed() {
+  if (!KOREADER_STORE.hasCredentials()) return false;
+  return !ybxkosync::isNativeAccount() || ybxkosync::isActive();
+}
+
 syncEngine::Pull syncEngine::pull(const std::string& bookPath, const bool smartSync) {
   Pull pull;
+  if (!syncAllowed()) return pull;
   const DocumentMatchMethod method = KOREADER_STORE.getMatchMethod();
   pull.documentHash = documentIdFor(bookPath, method);
   if (pull.documentHash.empty()) return pull;

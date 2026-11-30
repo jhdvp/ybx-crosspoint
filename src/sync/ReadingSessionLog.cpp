@@ -169,12 +169,16 @@ bool readingSessionLog::upload(SyncRequest& sync) {
         snprintf(body, SyncRequest::BUFFER_SIZE, "{\"device_id\":\"%s\",\"items\":[", KOReaderSyncClient::DEVICE_ID);
     int64_t starts[BATCH_SIZE];
     size_t count = 0;
+    size_t scanned = 0;
     bool endOfLog = false;
-    while (count < BATCH_SIZE) {
+    // Invalid lines consume the same budget as valid sessions, so a damaged
+    // log cannot keep one upload call scanning indefinitely.
+    while (count < BATCH_SIZE && scanned < BATCH_SIZE) {
       if (!readLine(file, consumed, line, MAX_LINE + 1)) {
         endOfLog = true;
         break;
       }
+      ++scanned;
       JsonDocument entry;
       if (!SyncRequest::parse(entry, line, strlen(line))) continue;
       const char* document = entry["doc"] | "";

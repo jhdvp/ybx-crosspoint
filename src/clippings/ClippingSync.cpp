@@ -239,6 +239,9 @@ bool syncNativeNoteAnchors(freeink::SecureHttpClient& http, const std::string& u
 }  // namespace
 
 bool clippingSync::run(const std::string& bookPath, const std::string& documentHash) {
+  // Gate before loading files, allocating buffers, or contacting the server.
+  if (!KOREADER_STORE.getSyncClippings()) return true;
+  if (!KOREADER_STORE.hasCredentials()) return false;
   if (!CLIPPINGS.loadForBook(bookPath, "", "", "epub")) return false;
   struct Unload {
     ~Unload() { CLIPPINGS.unload(); }

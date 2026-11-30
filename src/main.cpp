@@ -441,7 +441,7 @@ static bool joinWifiForSleep(const bool showPopup) {
     delay(100);
     WiFi.begin(network.ssid.c_str(), network.password.c_str());
     const unsigned long joinDeadline = millis() + 10000;
-    while (WiFi.status() != WL_CONNECTED && millis() < joinDeadline) {
+    while (WiFi.status() != WL_CONNECTED && static_cast<int32_t>(millis() - joinDeadline) < 0) {
       delay(100);
     }
     if (WiFi.status() == WL_CONNECTED) break;

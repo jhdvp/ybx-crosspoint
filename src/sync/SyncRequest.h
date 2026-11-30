@@ -25,7 +25,7 @@ class SyncRequest {
   // True when the endpoint answers with the cursor-based delta protocol (sync_version 2).
   bool supportsDeltaSync(const std::string& url);
 
-  // Identifies the configured account, for sync state that must not carry over to another one.
+  // Identifies the configured account and credential pairing, for sync state that must not carry over to another one.
   static std::string account();
 
   // Sends a GET, or a PUT of doc when upload is set. On success doc holds the response.

@@ -17,6 +17,10 @@ struct SavedProgressPosition;
 // reading sessions.
 namespace syncEngine {
 
+// False for missing credentials or a native YBX account whose sync is inactive.
+// Hand-configured sync servers remain allowed when the YBX switch is off.
+bool syncAllowed();
+
 // The document id for the configured match method; empty when the book cannot be read.
 std::string documentId(const std::string& bookPath);
 

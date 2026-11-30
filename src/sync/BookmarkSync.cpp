@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "SyncRequest.h"
@@ -19,7 +20,7 @@ namespace {
 constexpr size_t PAGE_SIZE = 10;
 constexpr size_t MAX_XPATH_LENGTH = 512;  // server limit
 // Bound what a remote list can add: the reader keeps the list in RAM, and the
-// bookmark file must stay under the 50,000 bytes the storage layer reads back.
+// bookmark file must stay at or below the 50,000 bytes the storage layer reads back.
 constexpr size_t MAX_BOOKMARKS = 128;
 // Leaves room for every bookmark to receive a full-length name from the server later.
 constexpr size_t MAX_LIST_BYTES = 24 * 1024;
@@ -62,6 +63,34 @@ bool pushDeletions(SyncRequest& sync, const std::string& url, JsonDocument& doc,
     if (!upload(sync, url, doc, count)) return false;
   }
   return true;
+}
+
+void deferDeletions(BookmarkFile::SyncState& state) {
+  if (state.account.empty() || state.deleted.empty()) {
+    state.deleted.clear();
+    return;
+  }
+  const auto found = std::find_if(state.pending.begin(), state.pending.end(),
+                                  [&](const BookmarkFile::DeletionScope& scope) { return scope.account == state.account; });
+  if (found == state.pending.end()) {
+    state.pending.push_back({state.account, std::move(state.deleted)});
+  } else {
+    found->deleted.insert(found->deleted.end(), state.deleted.begin(), state.deleted.end());
+  }
+  state.deleted.clear();
+}
+
+void adoptDeletions(BookmarkFile::SyncState& state, const std::string& account) {
+  for (auto scope = state.pending.begin(); scope != state.pending.end();) {
+    if (scope->account != account) {
+      ++scope;
+      continue;
+    }
+    state.deleted.insert(state.deleted.end(), scope->deleted.begin(), scope->deleted.end());
+    scope = state.pending.erase(scope);
+  }
+  std::sort(state.deleted.begin(), state.deleted.end());
+  state.deleted.erase(std::unique(state.deleted.begin(), state.deleted.end()), state.deleted.end());
 }
 
 bool pushNew(SyncRequest& sync, const std::string& url, JsonDocument& doc, std::vector<BookmarkEntry>& bookmarks,
@@ -183,19 +212,22 @@ bool bookmarkSync::run(SyncRequest& sync, const std::string& bookPath, const std
   }
   bool changed = !state.deleted.empty();
   if (state.account != account) {
-    // The flags describe another account or document: this one must receive every bookmark and none of the deletions.
+    // Synced flags describe another account or document, but deletions still
+    // belong to that scope and must remain queued until it is synced again.
     for (BookmarkEntry& bookmark : bookmarks) bookmark.synced = false;
-    state.deleted.clear();
-    changed = !bookmarks.empty();
+    deferDeletions(state);
+    changed = changed || !bookmarks.empty() || !state.account.empty() || !state.pending.empty();
   }
+  adoptDeletions(state, account);
+  changed = changed || !state.deleted.empty();
 
   // Deletions go first so a bookmark removed and added again ends up present.
   if (!pushDeletions(sync, url, doc, state.deleted)) return false;
   // Saved now so a failed upload below does not send acknowledged deletions again.
-  if (changed && !BookmarkFile::saveSynced(bookPath, bookmarks, account)) return false;
+  if (changed && !BookmarkFile::saveSynced(bookPath, bookmarks, account, state.pending)) return false;
   changed = false;
   if (!pushNew(sync, url, doc, bookmarks, changed)) return false;
-  if (changed && !BookmarkFile::saveSynced(bookPath, bookmarks, account)) return false;
+  if (changed && !BookmarkFile::saveSynced(bookPath, bookmarks, account, state.pending)) return false;
   changed = false;
 
   std::vector<uint64_t> ids;
@@ -220,5 +252,5 @@ bool bookmarkSync::run(SyncRequest& sync, const std::string& bookPath, const std
     cursor = next;
   } while (doc["more"].as<bool>());
 
-  return !changed || BookmarkFile::saveSynced(bookPath, bookmarks, account);
+  return !changed || BookmarkFile::saveSynced(bookPath, bookmarks, account, state.pending);
 }

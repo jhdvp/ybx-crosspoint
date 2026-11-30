@@ -39,6 +39,9 @@ bool needsTakeOver();
 // True while the built-in client is pointed at YBX by this module.
 bool isActive();
 
+// True when the current KOSync credentials target the native YBX bridge.
+bool isNativeAccount();
+
 // Status line inputs.
 Status getStatus();
 Outcome getLastOutcome();

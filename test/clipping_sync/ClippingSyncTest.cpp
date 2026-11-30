@@ -50,7 +50,13 @@ void reset() {
   syncCredentials.baseUrl = "https://sync.test";
   fake::remoteResponse = "{\"cursor\":0,\"more\":false,\"items\":[]}";
   syncCredentials.enabled = true;
+  syncCredentials.credentialsPresent = true;
   syncCredentials.customHeaders.clear();
+}
+// Mirrors syncEngine's clipping-only gate for tests that exercise the transport directly.
+bool runClippings() {
+  if (!syncCredentials.enabled) return true;
+  return clippingSync::run(book, "hash");
 }
 void released() {
   auto* scratch = buildscratch::claim(32768);
@@ -137,6 +143,24 @@ void everyRequestSendsAuthHeaders(const SyncCredentials::Header& custom, const s
     }
     assert(values == std::vector<std::string>{authorization});
   }
+}
+
+void directCallsAreGatedBeforeIo() {
+  reset();
+  add("kept");
+  syncCredentials.enabled = false;
+  assert(clippingSync::run(book, "hash"));
+  assert(fake::requests == 0);
+  assert(fake::tlsAttempts == 0);
+  assert(fake::headers.empty());
+
+  reset();
+  add("kept");
+  syncCredentials.credentialsPresent = false;
+  assert(!clippingSync::run(book, "hash"));
+  assert(fake::requests == 0);
+  assert(fake::tlsAttempts == 0);
+  assert(fake::headers.empty());
 }
 
 constexpr const char* nativeBook = "/apps/notes/note-0123456789abcdef.md";
@@ -278,6 +302,7 @@ void refusesRemoteAnchorForEditedQuoteButKeepsLocalClip() {
 
 int main() {
   buildscratch::lend(framebuffer.data(), framebuffer.size());
+  directCallsAreGatedBeforeIo();
   maximumTextRoundTrip();
   const std::string basic = "Basic cmVhZGVyOnBhc3M=";
   everyRequestSendsAuthHeaders({}, basic);

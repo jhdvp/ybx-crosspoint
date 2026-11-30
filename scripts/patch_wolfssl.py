@@ -83,11 +83,22 @@ SDK_CAPACITY = "constexpr int kFullRecordCapacity = (1 << 14) + 256 + 64;"
 SDK_CLIENT = PROJECT_DIR / "freeink-sdk/libs/network/SecureNet/src/SecureClient.cpp"
 
 
+# wolfSSL has shipped both layouts. Match the complete path so another
+# internal.c in the library cannot silently bypass the compatibility patch.
+EXPECTED_INTERNAL_PATHS = {
+    Path("src/wolfssl/src/internal.c"),
+    Path("src/src/internal.c"),
+}
+
+
 def patch_internal(env, node):
     upstream = Path(node.srcnode().get_abspath()).resolve()
-    library = upstream.parents[2]
-    if upstream.parent.parent.name != "src" or upstream.parent.name != "src" or library.name != "Arduino-wolfSSL":
+    library = next((parent for parent in upstream.parents if parent.name == "Arduino-wolfSSL"), None)
+    if library is None:
         return node
+    relative = upstream.relative_to(library)
+    if relative not in EXPECTED_INTERNAL_PATHS:
+        raise RuntimeError(f"Unexpected wolfSSL internal source: {relative}")
     source = upstream.read_text(encoding="utf-8")
     version = (library / "library.properties").read_text(encoding="utf-8")
     if "\nversion=5.7.2\n" not in version or source.count(SHRINK_BEFORE) != 1 or source.count(GROW_BEFORE) != 1:
