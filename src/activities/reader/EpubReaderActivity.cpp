@@ -75,7 +75,11 @@ namespace {
 // this family runs the grayscale anti-aliasing pass, so chrome painted over a
 // fresh page needs the HALF ghost-cleanup and closing re-renders the page.
 bool xteinkClassPanel() {
-  return gpio.isXteinkDevice() || BoardConfig::isX4Pro() || BoardConfig::isX4Classic() || BoardConfig::isEegoA4();
+#if FREEINK_DEVICE_EEGO_A4
+  return true;
+#else
+  return gpio.isXteinkDevice() || BoardConfig::isX4Pro() || BoardConfig::isX4Classic();
+#endif
 }
 
 constexpr int PAGE_TURN_RATES[] = {1, 1, 3, 6, 12};
@@ -2381,19 +2385,29 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   // separately makes the gray pass re-drive the whole text body — a visible
   // flash on every AA page. The EEGO A4 combines image pages too: its driver
   // then shows base and grays itself instead of repainting a displayed base.
-  const bool combinedGrayscaleBase = tiledGrayscale && (!pageHasImages || BoardConfig::isEegoA4()) &&
-                                     grayscale.base == HalDisplay::GrayscaleBase::Combined;
+#if FREEINK_DEVICE_EEGO_A4
+  const bool combinedGrayscaleBase = tiledGrayscale && grayscale.base == HalDisplay::GrayscaleBase::Combined;
+#else
+  const bool combinedGrayscaleBase =
+      tiledGrayscale && !pageHasImages && grayscale.base == HalDisplay::GrayscaleBase::Combined;
+#endif
   const bool overlapRefresh = tiledGrayscale && grayscale.asyncBase && !pageHasImages;
   auto renderGrayscalePass = [&]() {
+#if FREEINK_DEVICE_EEGO_A4
     // A4 gray planes replace the full page, including its clipping highlights.
-    if (BoardConfig::isEegoA4()) drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
+    drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
+#endif
     if (absoluteImageGrayscale || needsTextGrayscale) {
       page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     } else {
       page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     }
+#if FREEINK_DEVICE_EEGO_A4
     // A4 replaces the whole frame with its gray planes, including the status bar.
-    if (absoluteImageGrayscale || BoardConfig::isEegoA4()) renderStatusBar();
+    renderStatusBar();
+#else
+    if (absoluteImageGrayscale) renderStatusBar();
+#endif
   };
 
   if (pageHasImagesNeedingDecode) {
@@ -2502,7 +2516,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
     if (lsbPlaneBuf) {
 #ifdef BOARD_HAS_PSRAM
       // Images and EEGO A4 clipping highlights need separate plane passes.
-      if (grayPlanes && !page->hasImages() && (!drewClippingHighlights || !BoardConfig::isEegoA4())) {
+      if (grayPlanes && !page->hasImages() && (!drewClippingHighlights || !FREEINK_DEVICE_EEGO_A4)) {
         renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
         renderer.beginGrayPairTarget(lsbPlaneBuf, msbPlaneBuf, gh);
         renderer.clearScreen(absoluteImageGrayscale ? 0xFF : 0x00);
@@ -2719,16 +2733,18 @@ bool EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   };
 
   const auto fillHighlight = [&](const int x, const int y, const int width, const int height) {
-    if (BoardConfig::isEegoA4() && renderer.getRenderMode() != GfxRenderer::BW) {
+#if FREEINK_DEVICE_EEGO_A4
+    if (renderer.getRenderMode() != GfxRenderer::BW) {
       // Gray planes start at zero and use set bits for ink, opposite to B/W.
       // MSB plane only: light gray.
       if (renderer.getRenderMode() != GfxRenderer::GRAYSCALE_MSB) return;
       for (int py = y + (y & 1); py < y + height; py += 2) {
         for (int px = x + (x & 1); px < x + width; px += 2) renderer.drawPixel(px, py, false);
       }
-    } else {
-      renderer.fillRectDither(x, y, width, height, Color::LightGray);
+      return;
     }
+#endif
+    renderer.fillRectDither(x, y, width, height, Color::LightGray);
   };
 
   uint16_t pageWordIndex = 0;

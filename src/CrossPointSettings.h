@@ -465,12 +465,20 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Frontlight toggle where it shipped enabled; off elsewhere, so a single
   // click has no double-click wait unless the user picks an action.
   static uint8_t defaultDoublePwrBtn() {
-    return (BoardConfig::isX4Pro() || BoardConfig::isEegoA4()) ? PWR_FRONTLIGHT : IGNORE;
+#if FREEINK_DEVICE_EEGO_A4
+    return PWR_FRONTLIGHT;
+#else
+    return BoardConfig::isX4Pro() ? PWR_FRONTLIGHT : IGNORE;
+#endif
   }
   uint16_t getPowerButtonDuration() const {
     if (shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP) return 10;
+#if FREEINK_DEVICE_EEGO_A4
     // EEGO A4: the hold must last 400 ms longer.
-    return PowerButtonInput::LONG_PRESS_MS + (BoardConfig::isEegoA4() ? 400 : 0);
+    return PowerButtonInput::LONG_PRESS_MS + 400;
+#else
+    return PowerButtonInput::LONG_PRESS_MS;
+#endif
   }
   int getReaderFontId() const;
 

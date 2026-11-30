@@ -71,12 +71,13 @@ the cost over one that needs measuring:
   change of the kinds above. Find it and fix it in the SDK instead of
   accepting the growth here.
 
-CI posts a per-target size comparison on each pull request. If a feature still
-adds code for targets or callers that do not use it, state the number in the PR
-description with the reason; "the feature needs it" is not one when a pointer,
-a shared function or a build flag would avoid it. To measure before pushing,
-compile one translation unit that uses the component with the target compiler
-at `-Os`, before and after the change, and compare with `size` and
-`nm -S --size-sort`.
+The [`build` matrix's "Extract firmware stats" step](../../.github/workflows/ci.yml)
+posts per-target size comparisons on pull requests. It is informational, not a
+failing size gate. If a feature still adds code for targets or callers that do
+not use it, state the number in the PR description with the reason; "the feature
+needs it" is not one when a pointer, a shared function or a build flag would
+avoid it. To measure before pushing, compile one translation unit that uses the
+component with the target compiler at `-Os`, before and after the change, and
+compare with `size` and `nm -S --size-sort`.
 
 ---

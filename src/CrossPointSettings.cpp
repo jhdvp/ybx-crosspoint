@@ -52,6 +52,9 @@ bool CrossPointSettings::loadFromFile() {
   bool doResave;
   {
     std::lock_guard<std::mutex> lock(storeMutex);
+    // Board detection finishes before settings load; the singleton itself may
+    // have been constructed earlier with a different runtime-active profile.
+    doublePwrBtn = defaultDoublePwrBtn();
     JsonDocument doc;
     if (!readDocFromFile(getFilePath(), doc)) return false;
     // Missing keys on an older SD card use defaults, never another card's mirror.

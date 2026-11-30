@@ -148,7 +148,9 @@ enum class BootResume : uint8_t {
 // device back up against the user's sleep gesture. Never cleared:
 // startDeepSleep() does not return, so a set latch only ends at the wakeup reset.
 static bool deepSleepInProgress = false;
+#if !FREEINK_DEVICE_EEGO_A4
 static unsigned long lastInputTime = 0;
+#endif
 
 // Screens that block auto-sleep can hold one static image for as long as they
 // run. Once input stops, power the panel down as sleep does; the next paint wakes it.
@@ -156,7 +158,9 @@ static unsigned long lastInputTime = 0;
 // fuzzes and shows earlier screens when left powered. Its driver times the
 // power-off itself, 500 ms after the last refresh, whatever the input does.
 static void idleDisplayWhileAwake() {
-  if (!BoardConfig::isEegoA4() && (!activityManager.preventAutoSleep() || millis() - lastInputTime < 30000)) return;
+#if !FREEINK_DEVICE_EEGO_A4
+  if (!activityManager.preventAutoSleep() || millis() - lastInputTime < 30000) return;
+#endif
   RenderLock lock(RenderLock::Mode::Try);
   if (lock.ownsLock()) display.controllerIdle();
 }
@@ -1065,9 +1069,11 @@ void loop() {
     // USB Drive handed the raw SD card to the host. Do not run screenshots,
     // sleep, shortcuts, or normal navigation while its filesystem is detached.
     activityManager.loop();
+#if !FREEINK_DEVICE_EEGO_A4
     if (gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() || remoteActed) {
       lastInputTime = millis();
     }
+#endif
     idleDisplayWhileAwake();
     if (activityManager.preventAutoSleep()) {
       powerManager.setPowerSaving(false);
@@ -1128,7 +1134,9 @@ void loop() {
   static unsigned long lastActivityTime = millis();
   const bool userInput = gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() ||
                          halTiltSensor.hadActivity() || remoteActed;
+#if !FREEINK_DEVICE_EEGO_A4
   if (userInput) lastInputTime = millis();
+#endif
   idleDisplayWhileAwake();
   if (userInput || activityManager.preventAutoSleep()) {
     lastActivityTime = millis();         // Reset inactivity timer
