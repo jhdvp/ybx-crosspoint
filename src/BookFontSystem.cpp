@@ -59,6 +59,7 @@ void BookFontSystem::open(const std::shared_ptr<Epub>& epub, GfxRenderer& render
 
   std::vector<CssFontFace> faces;
   const uint32_t currentContentKey = epub->refreshContentKey();
+  contentKey_ = currentContentKey;
   if (currentContentKey == 0) return;
   uint32_t contentKey = 0;
   if (!CssParser::loadFontFaces(epub->getCachePath(), faces, &contentKey) || contentKey != currentContentKey) {
@@ -95,9 +96,10 @@ void BookFontSystem::close() {
   loaded_.clear();
   families_.clear();
   epub_.reset();
+  contentKey_ = 0;
 }
 
-int BookFontSystem::fontIdFor(const uint32_t family, const uint8_t pointSize) {
+int BookFontSystem::fontIdFor(const uint32_t family, const uint8_t pointSize) const {
   uint32_t hash = 2166136261u;
   for (int shift = 0; shift < 32; shift += 8) {
     hash ^= static_cast<uint8_t>(family >> shift);
@@ -105,6 +107,10 @@ int BookFontSystem::fontIdFor(const uint32_t family, const uint8_t pointSize) {
   }
   hash ^= pointSize;
   hash *= 16777619u;
+  for (int shift = 0; shift < 32; shift += 8) {
+    hash ^= static_cast<uint8_t>(contentKey_ >> shift);
+    hash *= 16777619u;
+  }
   hash ^= 0x424B4600u;  // "BKF\0" salt keeps book fonts apart from reader and variant ids
   const int id = static_cast<int>(hash);
   return id != 0 ? id : 1;

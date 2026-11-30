@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <Memory.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -420,6 +421,13 @@ void expectShapesCorrectlyUnderPressure(ComplexShaper& shaper, const std::string
 }
 
 }  // namespace
+
+TEST_F(ComplexShaperTest, RefusesShapingWhenOutputBufferCannotFit) {
+  std::string out;
+  memoryTest::maxContiguousBytes = 64;
+  EXPECT_FALSE(shaper.shape(kBengaliShaping[5].utf8, out));
+  memoryTest::maxContiguousBytes = std::numeric_limits<size_t>::max();
+}
 
 TEST_F(ComplexShaperTest, RecoversFromARefusedAllocationAnywhere) {
   int64_t allocations = 0;  // counted by the first pass, which refuses nothing

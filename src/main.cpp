@@ -575,6 +575,12 @@ static bool holdSleepWhileUsbPowered() {
 }
 #endif
 
+bool prepareStorageForSleep() {
+  if (Storage.prepareForDeepSleep()) return true;
+  LOG_ERR("MAIN", "SD sync failed; staying awake");
+  return false;
+}
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
@@ -634,7 +640,7 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   halTiltSensor.deepSleep();
   display.deepSleep();
-  Storage.prepareForDeepSleep();
+  if (!prepareStorageForSleep()) return;
   LOG_DBG("MAIN", "Entering deep sleep");
 
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
@@ -835,13 +841,11 @@ void setup() {
       if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
         LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
-        Storage.prepareForDeepSleep();
-        powerManager.startDeepSleep(gpio);
+        if (prepareStorageForSleep()) powerManager.startDeepSleep(gpio);
       }
       if (!eegoWakeHeld && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP) {
         LOG_DBG("MAIN", "Power-button wake released before %lu ms, sleeping", EEGO_WAKE_HOLD_MS);
-        Storage.prepareForDeepSleep();
-        powerManager.startDeepSleep(gpio);
+        if (prepareStorageForSleep()) powerManager.startDeepSleep(gpio);
       }
       break;
     case HalGPIO::WakeupReason::AfterUSBPower:
@@ -858,8 +862,7 @@ void setup() {
       // the device in a USB-replug boot loop (or sleep right after a flash).
       break;
 #else
-      Storage.prepareForDeepSleep();
-      powerManager.startDeepSleep(gpio);
+      if (prepareStorageForSleep()) powerManager.startDeepSleep(gpio);
       break;
 #endif
     case HalGPIO::WakeupReason::AfterFlash:

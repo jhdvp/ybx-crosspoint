@@ -157,7 +157,12 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const EpdFontFamily& small, 
   builtinUiFonts_[0] = &small;
   builtinUiFonts_[1] = &ui10;
   builtinUiFonts_[2] = &ui12;
+#if CROSSPOINT_VECTOR_FONTS
+  SdCardFontRegistry::SavedFamilies saved{SETTINGS.sdFontFamilyName, SETTINGS.uiFontFamilyName, true};
+  registry_.discover(&saved);
+#else
   registry_.discover();
+#endif
   renderer_ = &renderer;
   cpfontVariants_.reserve(MAX_CPFONT_VARIANTS);
 #if CROSSPOINT_VECTOR_FONTS
@@ -216,8 +221,15 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const EpdFontFamily& small, 
         SETTINGS.clearSdFontFamily();
       }
     } else {
-      LOG_DBG("SDFS", "SD font family not found on card: %s (clearing)", SETTINGS.sdFontFamilyName);
-      SETTINGS.clearSdFontFamily();
+#if CROSSPOINT_VECTOR_FONTS
+      if (saved.readerUnavailable) {
+        LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", SETTINGS.sdFontFamilyName);
+      } else
+#endif
+      {
+        LOG_DBG("SDFS", "SD font family not found on card: %s (clearing)", SETTINGS.sdFontFamilyName);
+        SETTINGS.clearSdFontFamily();
+      }
     }
   }
 
@@ -232,10 +244,24 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
   // when the wanted family/size still maps to the same point size — the file
   // contents on disk may have changed (e.g. user re-uploaded a new build).
   const bool registryWasDirty = registryDirty_.exchange(false, std::memory_order_acquire);
+#if CROSSPOINT_VECTOR_FONTS
+  SdCardFontRegistry::SavedFamilies saved{SETTINGS.sdFontFamilyName, SETTINGS.uiFontFamilyName, true};
+#endif
   if (registryWasDirty) {
     LOG_DBG("SDFS", "Registry dirty — re-discovering fonts");
+#if CROSSPOINT_VECTOR_FONTS
+    registry_.discover(&saved);
+#else
     registry_.discover();
+#endif
   }
+
+#if CROSSPOINT_VECTOR_FONTS
+  if (registryWasDirty && saved.readerUnavailable) {
+    LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", SETTINGS.sdFontFamilyName);
+    return;
+  }
+#endif
 
   const char* wantedFamily = SETTINGS.sdFontFamilyName;
 

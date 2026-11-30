@@ -98,7 +98,7 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
     if (_putFile && !_putFile.close()) _putOk = false;
     if (_putOk) {
       String tempPath = _putPath + ".davtmp";
-      _putOk = Storage.replaceFile(tempPath.c_str(), _putPath.c_str());
+      _putOk = Storage.replaceUserFile(tempPath.c_str(), _putPath.c_str());
     }
     LOG_DBG("DAV", "PUT END: %u bytes, ok=%d", raw.totalSize, _putOk);
 

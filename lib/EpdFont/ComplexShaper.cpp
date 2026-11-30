@@ -13,6 +13,8 @@
 #include <new>
 #include <vector>
 
+#include "../Memory/Memory.h"
+
 #if defined(ESP_PLATFORM)
 #include <HalMemory.h>
 #include <esp_heap_caps.h>
@@ -82,16 +84,15 @@ bool admitsWithFree(const size_t growth, const size_t block, const size_t requir
 #if defined(ESP_PLATFORM) && defined(BOARD_HAS_PSRAM)
   const auto psram = HalMemory::getPsramHeap();
   const auto internal = HalMemory::getInternalHeap();
-  return psram.freeBytes >= requiredFree + kHeader + kPsramReserve &&
-         psram.largestBlockBytes >= block + kHeader && internal.freeBytes >= kHeader + kInternalReserve;
+  return psram.freeBytes >= requiredFree + kHeader + kPsramReserve && psram.largestBlockBytes >= block + kHeader &&
+         internal.freeBytes >= kHeader + kInternalReserve;
 #else
 #ifdef BOARD_HAS_PSRAM
   constexpr size_t kHeapReserve = kPsramReserve;
 #else
   constexpr size_t kHeapReserve = kInternalReserve;
 #endif
-  return ESP.getFreeHeap() >= requiredFree + kHeader + kHeapReserve &&
-         ESP.getMaxAllocHeap() >= block + kHeader;
+  return ESP.getFreeHeap() >= requiredFree + kHeader + kHeapReserve && ESP.getMaxAllocHeap() >= block + kHeader;
 #endif
 }
 
@@ -878,8 +879,17 @@ bool ComplexShaper::shape(const char* utf8, std::string& out) {
 }
 
 bool ComplexShaper::shapeRuns(const char* utf8, std::string& out) {
+  const size_t inputBytes = strlen(utf8);
+  // Each input byte can produce at most two glyphs, and each glyph up to three
+  // four-byte tokens. Reserve once so std::string never grows mid-shape under
+  // -fno-exceptions.
+  constexpr size_t kBytesPerInputByte = 24;
+  constexpr size_t kFixedTokenBytes = 16 * 3 * 4;
+  if (inputBytes > (SIZE_MAX - kFixedTokenBytes) / kBytesPerInputByte) return false;
+  const size_t worstCaseBytes = inputBytes * kBytesPerInputByte + kFixedTokenBytes;
+  if (out.capacity() < worstCaseBytes && !hasContiguousHeap(worstCaseBytes + 1)) return false;
   out.clear();
-  out.reserve(strlen(utf8) * 4);
+  out.reserve(worstCaseBytes);
   bool shapedAny = false;
   const auto* p = reinterpret_cast<const unsigned char*>(utf8);
   while (*p) {

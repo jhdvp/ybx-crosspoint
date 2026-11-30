@@ -2,17 +2,34 @@
 
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <new>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#if defined(ESP_PLATFORM)
+#include <Arduino.h>
+#endif
+
 #if defined(CROSSPOINT_TEST)
 namespace memoryTest {
 inline thread_local bool failNextNoThrowAllocation = false;
-}
+inline thread_local size_t maxContiguousBytes = std::numeric_limits<size_t>::max();
+}  // namespace memoryTest
 #endif
+
+inline bool hasContiguousHeap(const size_t bytes) {
+#if defined(CROSSPOINT_TEST)
+  return bytes <= memoryTest::maxContiguousBytes;
+#elif defined(ESP_PLATFORM)
+  return ESP.getMaxAllocHeap() >= bytes;
+#else
+  (void)bytes;
+  return true;
+#endif
+}
 
 // Nothrow versions of std::make_unique. Return nullptr on allocation failure
 // instead of calling abort() (the default when exceptions are disabled on ESP32).

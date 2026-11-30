@@ -1157,7 +1157,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       if (state.error.isEmpty() && state.staged) {
         resetTaskWatchdogIfSubscribed();  // removing a large original walks its cluster chain
         const String dest = uploadDestPath(state);
-        if (!Storage.replaceFile(uploadWritePath(state).c_str(), dest.c_str())) {
+        if (!Storage.replaceUserFile(uploadWritePath(state).c_str(), dest.c_str())) {
           LOG_ERR("WEB", "[UPLOAD] Replace failed: %s", dest.c_str());
           // replaceFile removes the original before the rename: if it is gone,
           // the staged copy is the only one left, so keep it.
@@ -2781,7 +2781,7 @@ void CrossPointWebServer::handleFetch() {
     // The cap may have cut a UTF-8 character: drop its partial tail.
     errorBody.resize(utf8SafeTruncateBuffer(errorBody.data(), static_cast<int>(errorBody.size())));
     if (!errorBody.empty()) resp["body"] = errorBody;
-  } else if (complete && !Storage.replaceFile(part.c_str(), dest.c_str())) {
+  } else if (complete && !Storage.replaceUserFile(part.c_str(), dest.c_str())) {
     Storage.remove(part.c_str());
     complete = false;
     resp["error"] = "sd write failed";
@@ -2868,7 +2868,7 @@ void CrossPointWebServer::handlePluginFsUpload() {
       // An empty body must not replace existing credentials with nothing.
       if (st.bytes == 0) {
         fail(400, "empty body");
-      } else if (!Storage.replaceFile(st.tmp.c_str(), st.path.c_str())) {
+      } else if (!Storage.replaceUserFile(st.tmp.c_str(), st.path.c_str())) {
         fail(500, "sd write failed");
       } else {
         sleepImageChanged(st.path.c_str());

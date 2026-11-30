@@ -1,3 +1,4 @@
+#include <Memory.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -163,6 +164,13 @@ namespace {
 constexpr uint32_t DEVA_KA = 0x0915, DEVA_SSA = 0x0937, DEVA_RA = 0x0930, DEVA_I = 0x093F, DEVA_II = 0x0940,
                    DEVA_VIRAMA = 0x094D, DEVA_NUKTA = 0x093C;
 }  // namespace
+
+TEST(IndicReorder, RefusesWhenOutputBufferCannotFit) {
+  std::string out;
+  memoryTest::maxContiguousBytes = 4;
+  EXPECT_FALSE(indicReorderForDisplay(cps({0x0915}).c_str(), out));
+  memoryTest::maxContiguousBytes = std::numeric_limits<size_t>::max();
+}
 
 TEST(IndicReorder, Devanagari) {
   EXPECT_EQ(reorder(cps({DEVA_KA, DEVA_I})), cps({DEVA_I, DEVA_KA}));  // कि

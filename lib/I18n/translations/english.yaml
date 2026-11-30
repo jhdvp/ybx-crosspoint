@@ -345,6 +345,7 @@ STR_RESTARTING_HINT: "Restarting... If device does not restart, hold the power b
 STR_NO_ENTRIES: "No entries found"
 STR_DOWNLOADING: "Downloading..."
 STR_DOWNLOAD_FAILED: "Download failed"
+STR_HTTP_STATUS: "HTTP %d"
 STR_DOWNLOAD_COMPLETE: "Download complete"
 STR_DOWNLOAD_AGAIN: "Download Again"
 STR_ON_READER: "On Reader"

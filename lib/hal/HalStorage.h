@@ -28,7 +28,7 @@ class HalStorage {
   // the bus pads (no-op on SPI boards). Call only after all file users have
   // stopped; open HalFiles become invalid. A deep-sleep wake resets the MCU and
   // mounts storage again through begin().
-  void prepareForDeepSleep();
+  bool prepareForDeepSleep();
   // USB Drive exclusively owns the SD card while active. Callers must stop
   // all filesystem work before beginUsbDrive(), then reboot after endUsbDrive().
   bool beginUsbDrive();
@@ -62,6 +62,8 @@ class HalStorage {
   bool rename(const char* oldPath, const char* newPath);
   // Move a fully written temp file over `path`, replacing any existing file.
   bool replaceFile(const char* tmpPath, const char* path);
+  // Replace a user-owned file without consuming an unrelated `.bak` sibling.
+  bool replaceUserFile(const char* tmpPath, const char* path);
   bool rmdir(const char* path);
 
   bool openFileForRead(const char* moduleName, const char* path, HalFile& file);

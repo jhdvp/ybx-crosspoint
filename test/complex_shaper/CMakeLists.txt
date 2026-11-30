@@ -9,12 +9,14 @@ function(add_complex_shaper_test target prefix)
   target_include_directories(${target} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/stubs
     ${REPO_ROOT}/lib/EpdFont
+    ${REPO_ROOT}/lib/Memory
     ${OT_SHAPER_INCLUDE_DIR}
     ${REPO_ROOT}/lib/Utf8
   )
 
   target_compile_definitions(${target} PRIVATE
     SHAPING_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    CROSSPOINT_TEST=1
   )
   target_compile_options(${target} PRIVATE -fno-exceptions -fno-rtti)
 

@@ -342,6 +342,12 @@ struct EpubReaderActivity {
   uint8_t nativeNoteReanchorCount = 0;
   int clippingAtPoint(const Page&, int, int) const;
   bool drawClippingHighlights(const Page&, int, int, int) const;
+  ReaderRenderSpec makeReaderRenderSpec(uint16_t width, uint16_t height) const {
+    ReaderRenderSpec spec;
+    spec.viewportWidth = width;
+    spec.viewportHeight = height;
+    return spec;
+  }
 };
 """ + word_font + word_rect + saved_hit + saved_draw + r"""
 int loadLine(ClipSelectionActivity& activity, const std::vector<std::string>& logical,

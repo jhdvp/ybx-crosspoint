@@ -105,16 +105,6 @@ void ActivityManager::renderTaskLoop() {
 }
 
 void ActivityManager::loop() {
-#if CROSSPOINT_VECTOR_FONTS
-  if (sdFontSystem.uiTtfFailed()) {
-    RenderLock lock(RenderLock::Mode::Try);
-    if (lock.ownsLock()) {
-      sdFontSystem.recoverUiFont(renderer);
-      refreshSharedUiThemeTokens(makeUiTarget(renderer));
-      requestUpdate();
-    }
-  }
-#endif
   if (mappedInput.consumeSuppressedRelease()) return;
 
   if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
@@ -127,6 +117,17 @@ void ActivityManager::loop() {
     }
     return;
   }
+
+#if CROSSPOINT_VECTOR_FONTS
+  if (sdFontSystem.uiTtfFailed()) {
+    RenderLock lock(RenderLock::Mode::Try);
+    if (lock.ownsLock()) {
+      sdFontSystem.recoverUiFont(renderer);
+      refreshSharedUiThemeTokens(makeUiTarget(renderer));
+      requestUpdate();
+    }
+  }
+#endif
 
   // Radio shutdown can defer a screen change after the outgoing activity has released its resources.
   if (currentActivity && pendingAction == PendingAction::None) {
@@ -337,8 +338,8 @@ void ActivityManager::goToBrowser() {
 }
 
 void ActivityManager::goToPlugins(std::string updateTarget) {
-  replaceActivity(std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true,
-                                                          std::move(updateTarget)));
+  replaceActivity(
+      std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true, std::move(updateTarget)));
 }
 
 void ActivityManager::goToYbxCatalog() {

@@ -458,7 +458,11 @@ CssParser::ParseResult Epub::parseCssFiles(const CssParser::CacheStatus existing
   }
 #if CROSSPOINT_VECTOR_FONTS
   if (!cssParser->saveFontFaces(contentKey_)) {
-    LOG_ERR("EBP", "Failed to save @font-face rules");
+    LOG_ERR("EBP", "Failed to save @font-face rules; discarding CSS and section caches");
+    cssParser->deleteCache();
+    Storage.removeDir((cachePath + "/sections").c_str());
+    cssParser->clear();
+    return CssParser::ParseResult::Error;
   }
 #endif
 

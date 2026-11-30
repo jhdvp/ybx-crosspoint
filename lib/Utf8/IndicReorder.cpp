@@ -1,5 +1,7 @@
 #include "IndicReorder.h"
 
+#include <Memory.h>
+
 #include <cstring>
 
 #include "IndicScripts.h"
@@ -223,8 +225,10 @@ void appendCluster(const ScriptRules& rules, Cursor begin, const Cursor end, std
 bool indicReorderForDisplay(const char* text, std::string& out) {
   if (text == nullptr || !indic::containsIndic(text)) return false;
 
+  const size_t worstCaseBytes = strlen(text) + 8;
+  if (out.capacity() < worstCaseBytes && !hasContiguousHeap(worstCaseBytes + 1)) return false;
   out.clear();
-  out.reserve(strlen(text) + 8);
+  out.reserve(worstCaseBytes);
   bool changed = false;
 
   Cursor p = reinterpret_cast<Cursor>(text);

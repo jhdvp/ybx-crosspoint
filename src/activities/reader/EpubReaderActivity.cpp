@@ -274,6 +274,12 @@ EpubReaderActivity::~EpubReaderActivity() {
   }
 }
 
+ReaderRenderSpec EpubReaderActivity::makeReaderRenderSpec(const uint16_t width, const uint16_t height) const {
+  ReaderRenderSpec spec = SETTINGS.readerRenderSpec(width, height);
+  spec.contentKey = epub ? epub->getContentKey() : 0;
+  return spec;
+}
+
 bool EpubReaderActivity::loadBook() {
   nativeNoteRevision = 0;
   nativeNoteReanchorCount = 0;
@@ -688,7 +694,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   const uint32_t layoutSignature =
       ybxdocument::isManagedNote(bookPath)
           ? nativeNoteRevision
-          : readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
+          : readerRenderSpecSignature(makeReaderRenderSpec(buildViewportWidth, buildViewportHeight));
 
   int marginTop, marginRight, marginBottom, marginLeft;
   renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
@@ -934,7 +940,7 @@ void EpubReaderActivity::loop() {
     if (lock.ownsLock() && section && !section->isBuilding() && section->isPartial() && buildViewportWidth > 0 &&
         !partialRebuildStartFailed && !bleturner::holdsHeap() &&
         section->currentPage + PARTIAL_REBUILD_START_MARGIN >= static_cast<int>(section->pageCount)) {
-      const ReaderRenderSpec buildSpec = SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight);
+      const ReaderRenderSpec buildSpec = makeReaderRenderSpec(buildViewportWidth, buildViewportHeight);
       if (!section->startBuild(buildSpec)) {
         partialRebuildStartFailed = true;
         LOG_ERR("ERS", "Failed to start deferred partial extension build");
@@ -1910,7 +1916,7 @@ void EpubReaderActivity::renderBook() {
   buildViewportWidth = viewportWidth;
   buildViewportHeight = viewportHeight;
 
-  const ReaderRenderSpec renderSpec = SETTINGS.readerRenderSpec(viewportWidth, viewportHeight);
+  const ReaderRenderSpec renderSpec = makeReaderRenderSpec(viewportWidth, viewportHeight);
 
   if (!section) {
     idlePrewarmOffset = 0;
@@ -2679,7 +2685,7 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
   const bool managedNote = ybxdocument::isManagedNote(bookPath);
   const uint32_t signature =
       managedNote ? nativeNoteRevision
-                  : readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
+                  : readerRenderSpecSignature(makeReaderRenderSpec(buildViewportWidth, buildViewportHeight));
   uint16_t wordIndex = 0;
   for (const auto& element : page.elements) {
     if (element->getTag() != TAG_PageLine) continue;
@@ -2732,7 +2738,7 @@ bool EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   const bool managedNote = ybxdocument::isManagedNote(bookPath);
   const uint32_t layoutSignature =
       managedNote ? nativeNoteRevision
-                  : readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
+                  : readerRenderSpecSignature(makeReaderRenderSpec(buildViewportWidth, buildViewportHeight));
   const auto isHighlighted = [&](const uint16_t wordIndex, const TextBlock::SourceRange range) {
     // ponytail: scan at most 256 C3 / 1024 S3 clippings per word; index by chapter if this becomes slow.
     for (size_t index = 0; index < CLIPPINGS.clippingCount(); ++index) {

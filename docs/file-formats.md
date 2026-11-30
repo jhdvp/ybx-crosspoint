@@ -90,6 +90,13 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 78
+
+Version 78 adds the EPUB content key (`u32`) after `publisherFonts` in the
+section header and includes it in render-signature validation. Replacing a book
+at the same path therefore rebuilds its sections instead of reusing glyph tokens
+measured for different embedded-font bytes.
+
 ### Version 77
 
 The header gains a `publisherFonts` byte after `wordSpacingPercent` (0 off, 1 ignore
@@ -455,7 +462,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 74
+#define EXPECTED_VERSION 78
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
@@ -521,7 +528,7 @@ struct BlockStyle {
 
 struct TextBlock {
     u16 wordCount;
-    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v74)")]];
+    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v76)")]];
     u16 textBytes [[comment("Total size of text[], including one NUL per word")]];
     u16 paragraphStartWord [[comment("Visual index of the paragraph's first logical word, 0xFFFF = continuation line")]];
     if ((flags & 2) != 0) {
@@ -670,6 +677,8 @@ struct SectionBin {
     bool focusReadingEnabled;
     s8 characterSpacing;
     u8 wordSpacingPercent;
+    u8 publisherFonts;
+    u32 contentKey;
 
     u16 pageCount;
     u32 pageLutOffset;
@@ -712,6 +721,29 @@ if (parsedSize != fileSize) {
     std::warning(std::format("Unparsed data detected: {} bytes remaining at offset 0x{:X}", fileSize - parsedSize, parsedSize));
 }
 ```
+
+## Bookmark JSON (`/.crosspoint/bookmarks/<flattened-book-path>.json`)
+
+Each bookmark stores `xpath`, `percentage`, `summary`, computed spine/page
+fields (`si`, `pc`, `pp`), optional visible-text offset (`vo`), optional `name`,
+and `sy: true` after a successful sync. The document may also contain:
+
+- `acct`: account identity that owns the current deletion list.
+- `del`: hexadecimal sync IDs deleted from that account.
+- `pending`: per-account deletion scopes retained for a future matching account,
+  each with its own `acct` and `del` fields.
+
+The file is limited to 50,000 serialized bytes.
+
+## Reading-session sync logs
+
+`/.crosspoint/reading_sessions.jsonl` is append-only, one JSON object per line:
+`doc` (32-hex document id), `start` (Unix seconds), `secs` (active reading
+seconds), `tz` (UTC offset minutes), `from`/`to` (whole-book basis points),
+`path`, and `title`. Path and title stay local and are not uploaded.
+
+`/.crosspoint/reading_sessions_sync.json` stores the acknowledged `account` and
+byte `offset` into that log. A shrunken or replaced log resets the offset.
 
 ## CLX1 — library index (`.crosspoint/library.idx`)
 

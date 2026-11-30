@@ -12,6 +12,16 @@
 #include "clippings/SelectionGeometry.h"
 
 namespace {
+TEST(ReaderRenderSpecSignature, IncludesEpubContentKey) {
+  ReaderRenderSpec spec;
+  spec.fontId = 7;
+  spec.viewportWidth = 800;
+  spec.viewportHeight = 600;
+  const uint32_t original = readerRenderSpecSignature(spec);
+  spec.contentKey = 0x12345678u;
+  EXPECT_NE(readerRenderSpecSignature(spec), original);
+}
+
 struct Reader {
   std::string text;
   size_t pos = 0;

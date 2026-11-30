@@ -307,7 +307,7 @@ HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url,
     Storage.remove(partPath.c_str());
     return result;
   }
-  if (!Storage.replaceFile(partPath.c_str(), destPath.c_str())) {
+  if (!Storage.replaceUserFile(partPath.c_str(), destPath.c_str())) {
     LOG_ERR("HTTP", "Failed to move download into place: %s", destPath.c_str());
     Storage.remove(partPath.c_str());
     return FILE_ERROR;
@@ -359,7 +359,7 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     Storage.remove(partPath.c_str());
     return HTTP_ERROR;
   }
-  if (!Storage.replaceFile(partPath.c_str(), destPath.c_str())) {
+  if (!Storage.replaceUserFile(partPath.c_str(), destPath.c_str())) {
     LOG_ERR("HTTP", "Failed to move download into place: %s", destPath.c_str());
     Storage.remove(partPath.c_str());
     return FILE_ERROR;

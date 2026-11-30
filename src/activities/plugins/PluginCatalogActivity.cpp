@@ -50,11 +50,11 @@
 #include "util/PluginUpdateCache.h"
 #include "util/QrUtils.h"
 #include "util/StringUtils.h"
+#include "util/UrlUtils.h"
 #include "util/YbxBuiltinCatalogManifest.h"
 #include "util/YbxKosync.h"
 #include "util/YbxNativeAuthPolicy.h"
 #include "util/YbxNativeSession.h"
-#include "util/UrlUtils.h"
 
 namespace fui = freeink::ui;
 
@@ -235,7 +235,7 @@ void emitBookDownloaded(const std::string& manifestPath, const std::string& path
 
 std::string httpStatusDetail(const int status) {
   char code[16];
-  snprintf(code, sizeof(code), "HTTP %d", status);
+  snprintf(code, sizeof(code), I18N.get(StrId::STR_HTTP_STATUS), status);
   return code;
 }
 
@@ -624,8 +624,7 @@ std::string PluginCatalogActivity::substituted(std::string tpl, const Item* item
 std::string PluginCatalogActivity::downloadDir() const { return pluginhttp::pickDownloadDir(config, manifest.destDir); }
 
 PluginCatalogActivity::PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                             const bool rootMode, std::string updateTarget,
-                                             const bool builtinYbx)
+                                             const bool rootMode, std::string updateTarget, const bool builtinYbx)
     : CatalogActivity(builtinYbx ? "YbxCatalog" : "PluginCatalog", renderer, mappedInput,
                       /*wantsTouchLongPress=*/true),
       rootMode(rootMode),

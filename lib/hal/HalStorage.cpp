@@ -44,9 +44,9 @@ class HalStorage::StorageLock {
   ~StorageLock() { xSemaphoreGiveRecursive(HalStorage::getInstance().storageMutex); }
 };
 
-void HalStorage::prepareForDeepSleep() {
+bool HalStorage::prepareForDeepSleep() {
   StorageLock lock;
-  SDCard.shutdown();
+  return SDCard.shutdown();
 }
 
 bool HalStorage::beginUsbDrive() {
@@ -194,6 +194,16 @@ bool HalStorage::rename(const char* oldPath, const char* newPath) {
 
 bool HalStorage::replaceFile(const char* tmpPath, const char* path) {
   HAL_STORAGE_WRAPPED_CALL(replaceFile, tmpPath, path);
+}
+
+bool HalStorage::replaceUserFile(const char* tmpPath, const char* path) {
+  StorageLock lock;
+  const String backup = String(path) + ".bak";
+  if (SDCard.exists(backup.c_str())) {
+    LOG_ERR("STORAGE", "Refusing to replace %s while %s exists", path, backup.c_str());
+    return false;
+  }
+  return SDCard.replaceFile(tmpPath, path);
 }
 
 bool HalStorage::rmdir(const char* path) { HAL_STORAGE_WRAPPED_CALL(rmdir, path); }

@@ -3,6 +3,7 @@
 #include <Epub.h>
 #include <Epub/FootnoteEntry.h>
 #include <Epub/PageLink.h>
+#include <Epub/ReaderRenderSpec.h>
 #include <Epub/Section.h>
 #include <HalMemory.h>
 
@@ -138,6 +139,7 @@ class EpubReaderActivity final : public ReaderActivity {
   uint8_t nativeNoteReanchorCount = 0;
   uint16_t buildViewportWidth = 0;
   uint16_t buildViewportHeight = 0;
+  ReaderRenderSpec makeReaderRenderSpec(uint16_t width, uint16_t height) const;
   bool partialRebuildStartFailed = false;
 
   // V1 plain-text Markdown progress cannot be treated as exact V2 page
