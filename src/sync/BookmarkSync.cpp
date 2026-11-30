@@ -200,6 +200,8 @@ bool bookmarkSync::run(SyncRequest& sync, const std::string& bookPath, const std
   const std::string url = KOREADER_STORE.getBaseUrl() + "/api/v1/bookmarks/" + documentHash;
   // The document id is part of the scope: changing the match method points the book at another server document.
   const std::string account = SyncRequest::account() + "#" + documentHash;
+  const std::string legacyAccount =
+      KOREADER_STORE.getUsername() + "@" + KOREADER_STORE.getBaseUrl() + "#" + documentHash;
   JsonDocument doc;
 
   std::vector<BookmarkEntry> bookmarks;
@@ -211,6 +213,11 @@ bool bookmarkSync::run(SyncRequest& sync, const std::string& bookPath, const std
     return false;
   }
   bool changed = !state.deleted.empty();
+  // Pre-pairing files used username@server#document; keep their active deletions.
+  if (state.account == legacyAccount) {
+    state.account = account;
+    changed = true;
+  }
   if (state.account != account) {
     // Synced flags describe another account or document, but deletions still
     // belong to that scope and must remain queued until it is synced again.

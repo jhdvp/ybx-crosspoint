@@ -215,6 +215,86 @@ void documentChangeRetainsPendingDeletions() {
   assert(state.pending.empty());
 }
 
+void legacyAccountScopeMigratesAndUploadsDeletion() {
+  resetSyncState();
+  const std::string legacyAccount = syncCredentials.username + "@" + syncCredentials.baseUrl + "#" + document;
+  const std::string otherAccount = "other@" + syncCredentials.baseUrl + "#" + document;
+  const std::string otherDocument(32, 'b');
+  const std::string otherDocumentAccount =
+      syncCredentials.username + "@" + syncCredentials.baseUrl + "#" + otherDocument;
+  const uint64_t otherAccountDeletion = BookmarkUtil::syncId("/other-account");
+  const uint64_t otherDocumentDeletion = BookmarkUtil::syncId("/other-document");
+  const std::vector<BookmarkFile::DeletionScope> pending = {
+      {otherAccount, {otherAccountDeletion}},
+      {otherDocumentAccount, {otherDocumentDeletion}},
+  };
+  assert(BookmarkFile::saveSynced(book, {bookmark("/kept", true), bookmark("/removed", true)}, legacyAccount, pending));
+  assert(BookmarkFile::save(book, {bookmark("/kept", true)}));
+
+  uploads.clear();
+  fake::server = [](const std::string& method, const std::string&, const std::string& body) -> std::string {
+    if (method == "PUT") {
+      uploads.push_back(body);
+      return "{\"accepted\":" + std::to_string(acceptedCount(body)) + "}";
+    }
+    return "{\"sync_version\":2,\"cursor\":0,\"more\":false,\"items\":[]}";
+  };
+  SyncRequest sync;
+  assert(sync.ready());
+  assert(bookmarkSync::run(sync, book, document));
+
+  assert(uploads.size() == 1);
+  assert(uploads[0] == "{\"items\":[{\"id\":\"" + hexId("/removed") + "\",\"deleted\":1}]}");
+
+  std::vector<BookmarkEntry> bookmarks;
+  BookmarkFile::SyncState state;
+  assert(BookmarkFile::load(book, bookmarks, &state));
+  assert(state.account == SyncRequest::account() + "#" + document);
+  assert(state.deleted.empty());
+  assert(state.pending.size() == 2);
+  assert(state.pending[0].account == otherAccount);
+  assert(state.pending[0].deleted == std::vector<uint64_t>{otherAccountDeletion});
+  assert(state.pending[1].account == otherDocumentAccount);
+  assert(state.pending[1].deleted == std::vector<uint64_t>{otherDocumentDeletion});
+}
+
+void legacyAccountScopeMismatchRemainsPending() {
+  const std::vector<std::string> legacyAccounts = {
+      "other@https://sync.test#" + document,
+      "reader@https://other.test#" + document,
+      "reader@https://sync.test#" + std::string(32, 'b'),
+  };
+  for (const std::string& legacyAccount : legacyAccounts) {
+    resetSyncState();
+    assert(BookmarkFile::saveSynced(book, {bookmark("/kept", true), bookmark("/removed", true)}, legacyAccount));
+    assert(BookmarkFile::save(book, {bookmark("/kept", true)}));
+
+    uploads.clear();
+    fake::server = [](const std::string& method, const std::string&, const std::string& body) -> std::string {
+      if (method == "PUT") {
+        uploads.push_back(body);
+        return "{\"accepted\":" + std::to_string(acceptedCount(body)) + "}";
+      }
+      return "{\"sync_version\":2,\"cursor\":0,\"more\":false,\"items\":[]}";
+    };
+    SyncRequest sync;
+    assert(bookmarkSync::run(sync, book, document));
+
+    assert(uploads.size() == 1);
+    assert(uploads[0].find("\"xpath\":\"/kept\"") != std::string::npos);
+    assert(uploads[0].find("\"deleted\"") == std::string::npos);
+
+    std::vector<BookmarkEntry> bookmarks;
+    BookmarkFile::SyncState state;
+    assert(BookmarkFile::load(book, bookmarks, &state));
+    assert(state.account == SyncRequest::account() + "#" + document);
+    assert(state.deleted.empty());
+    assert(state.pending.size() == 1);
+    assert(state.pending[0].account == legacyAccount);
+    assert(state.pending[0].deleted == std::vector<uint64_t>{BookmarkUtil::syncId("/removed")});
+  }
+}
+
 void accountIdentityTracksPairingChanges() {
   resetSyncState();
   const std::string first = SyncRequest::account();
@@ -484,6 +564,8 @@ int main() {
   localDeletionIsRemembered();
   bookmarksMerge();
   documentChangeRetainsPendingDeletions();
+  legacyAccountScopeMigratesAndUploadsDeletion();
+  legacyAccountScopeMismatchRemainsPending();
   accountIdentityTracksPairingChanges();
   pairingChangeResetsBookmarkSyncState();
   pairingChangeResetsReadingSessionOffset();
