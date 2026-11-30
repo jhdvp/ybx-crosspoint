@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
@@ -150,6 +151,31 @@ TEST(OtShaperFilters, MismatchedFiltersAreIgnored) {
   ot::Face face;
   ASSERT_TRUE(face.init(tables));
   EXPECT_EQ(face.filters(ot::GSUB), nullptr);
+}
+
+namespace {
+int gFailAllocationAt = -1;
+void* failAllocation(size_t bytes) {
+  if (gFailAllocationAt-- == 0) return nullptr;
+  return std::malloc(bytes);
+}
+void freeAllocation(void* memory) { std::free(memory); }
+}  // namespace
+
+TEST(OtShaperBuffer, PrepareRetriesEveryReservationAfterPartialFailure) {
+  ot::Buffer buffer;
+  gFailAllocationAt = 1;
+  ot::setAllocator(failAllocation, freeAllocation);
+  const bool prepared = buffer.prepare(8);
+  ot::setAllocator(nullptr, nullptr);
+  EXPECT_FALSE(prepared);
+  EXPECT_GE(buffer.info.capacity(), 8u);
+  EXPECT_LT(buffer.scratch.capacity(), 8u);
+  EXPECT_TRUE(buffer.prepare(8));
+  EXPECT_GE(buffer.info.capacity(), 8u);
+  EXPECT_GE(buffer.scratch.capacity(), 8u);
+  EXPECT_GE(buffer.pos.capacity(), 8u);
+  EXPECT_GE(buffer.indices.capacity(), 8u);
 }
 
 void expectSamePlan(const ot::Plan& built, const ot::Plan& loaded, const std::string& where) {

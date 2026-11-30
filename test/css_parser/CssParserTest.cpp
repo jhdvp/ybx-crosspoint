@@ -745,6 +745,14 @@ TEST_F(CssParserTest, RejectsFontFacePathsExceedingCacheLimit) {
   }
 }
 #else
+TEST_F(CssParserTest, FontFamilyIsIgnoredWithoutVectorFonts) {
+  CssParser writer(cachePath());
+  ASSERT_EQ(loadCss(writer, "p { font-family: Book, serif; }"), CssParser::ParseResult::Complete);
+  const CssStyle style = writer.resolveStyle("p", "");
+  EXPECT_FALSE(style.defined.fontFamily);
+  EXPECT_EQ(style.fontFamily, 0u);
+}
+
 TEST_F(CssParserTest, FontFaceParsingDoesNotCreateCacheWithoutVectorFonts) {
   CssParser writer(cachePath());
   ASSERT_EQ(loadCss(writer, "@font-face { font-family: Book; src: url(fonts/book.otf); }"),

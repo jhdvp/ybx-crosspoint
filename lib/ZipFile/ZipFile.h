@@ -78,6 +78,8 @@ class ZipFile {
   // stop (returns true) instead of a write failure — used by header probes
   // that only need the first bytes of an entry.
   bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false);
+  // Stable identity of all central-directory entries; 0 when unavailable.
+  bool computeContentKey(uint32_t& out);
 
   template <typename F>
   bool enumerateFilePaths(F&& callback) {

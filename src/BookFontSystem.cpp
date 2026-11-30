@@ -52,7 +52,6 @@ BookFontSystem::BookFontSystem() = default;
 BookFontSystem::~BookFontSystem() = default;
 
 void BookFontSystem::open(const std::shared_ptr<Epub>& epub, GfxRenderer& renderer) {
-  if (epub_ == epub) return;
   close();
   epub_ = epub;
   renderer_ = &renderer;

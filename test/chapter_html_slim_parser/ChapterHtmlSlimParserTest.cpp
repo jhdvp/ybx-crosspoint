@@ -3,6 +3,7 @@
 #include <Epub/converters/ImageDimsProbe.h>
 #include <GfxRenderer.h>
 #include <Memory.h>
+#include <XmlParserUtils.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -1579,6 +1580,8 @@ class PublisherBodyFontTest : public ChapterBlockDecorationTest {
   std::filesystem::path directory;
   void SetUp() override {
     ChapterBlockDecorationTest::SetUp();
+    xmlParserCreateCalls = 0;
+    failXmlParserCreateAtCall = -1;
     parser.fontId = NOTOSANS_14_FONT_ID;
     directory = std::filesystem::temp_directory_path() / "crosspoint_body_font_test" /
                 ::testing::UnitTest::GetInstance()->current_test_info()->name();
@@ -1599,6 +1602,7 @@ class PublisherBodyFontTest : public ChapterBlockDecorationTest {
     parser.abortParse();
     HalFileTest::failNextRead = false;
     HalFileTest::failNextSeek = false;
+    failXmlParserCreateAtCall = -1;
     std::filesystem::remove_all(directory);
   }
   void parse(const std::string& html, PublisherFonts mode = PublisherFonts::Accents) {
@@ -1750,6 +1754,18 @@ TEST_F(PublisherBodyFontTest, ProbeRewindFailureFallsBackToReaderFont) {
   output.close();
   parser.setPublisherFonts(PublisherFonts::Accents);
   HalFileTest::failNextSeek = true;
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_TRUE(parser.bodyFontDetected);
+  EXPECT_EQ(fontFor("Body"), 0);
+  EXPECT_EQ(fontFor("Heading"), 0);
+}
+
+TEST_F(PublisherBodyFontTest, ProbeParserAllocationFailureFallsBackToReaderFont) {
+  std::ofstream output(filepath);
+  output << "<html><body><h1>Heading</h1><p class='indent'>Body</p></body></html>";
+  output.close();
+  parser.setPublisherFonts(PublisherFonts::Accents);
+  failXmlParserCreateAtCall = xmlParserCreateCalls + 2;
   ASSERT_TRUE(parser.parseAndBuildPages());
   EXPECT_TRUE(parser.bodyFontDetected);
   EXPECT_EQ(fontFor("Body"), 0);

@@ -245,6 +245,7 @@ constexpr std::string_view unquoteCss(std::string_view s) {
   return s;
 }
 
+#if CROSSPOINT_VECTOR_FONTS
 // Hash of the first family in a font-family list; 0 when it is a generic family or
 // keyword, which leaves the text in the reader font.
 uint32_t firstFontFamily(const std::string_view value) {
@@ -258,6 +259,7 @@ uint32_t firstFontFamily(const std::string_view value) {
   }
   return CssParser::hashFontFamily(name);
 }
+#endif
 
 // Parse the entirety of s as a number into `out`. Accepts an optional leading
 // '+' (which std::from_chars rejects by spec) so callers can pass CSS-style
@@ -452,8 +454,13 @@ constexpr std::array STYLE_LENGTH_FIELDS = {
     &CssStyle::paddingRight, &CssStyle::imageHeight, &CssStyle::imageWidth,    &CssStyle::fontSize,
 };
 constexpr size_t STYLE_LENGTH_FIELD_COUNT = STYLE_LENGTH_FIELDS.size();
+#if CROSSPOINT_VECTOR_FONTS
+constexpr size_t FONT_FAMILY_WIRE_BYTES = sizeof(uint32_t);
+#else
+constexpr size_t FONT_FAMILY_WIRE_BYTES = 0;
+#endif
 constexpr size_t STYLE_WIRE_BYTES = 5 + STYLE_LENGTH_FIELD_COUNT * (sizeof(decltype(CssLength::value)) + 1) + 6 + 13 +
-                                    sizeof(uint32_t) + sizeof(uint32_t);
+                                    sizeof(uint32_t) + FONT_FAMILY_WIRE_BYTES;
 constexpr uint8_t MAX_INITIAL_LETTER = 6;
 
 void encodeStyleWire(const CssStyle& style, uint8_t (&out)[STYLE_WIRE_BYTES]) {
@@ -520,10 +527,14 @@ void encodeStyleWire(const CssStyle& style, uint8_t (&out)[STYLE_WIRE_BYTES]) {
   if (style.defined.floatLeft) definedBits |= 1 << 28;
   if (style.defined.initialLetter) definedBits |= 1 << 29;
   if (style.defined.whiteSpace) definedBits |= 1u << 30;
+#if CROSSPOINT_VECTOR_FONTS
   if (style.defined.fontFamily) definedBits |= 1u << 31;
+#endif
   memcpy(out + offset, &definedBits, sizeof(definedBits));
   offset += sizeof(definedBits);
+#if CROSSPOINT_VECTOR_FONTS
   memcpy(out + offset, &style.fontFamily, sizeof(style.fontFamily));
+#endif
 }
 
 bool decodeStyleWire(const uint8_t (&in)[STYLE_WIRE_BYTES], CssStyle& style) {
@@ -631,8 +642,10 @@ bool decodeStyleWire(const uint8_t (&in)[STYLE_WIRE_BYTES], CssStyle& style) {
   style.defined.floatLeft = (definedBits & 1 << 28) != 0;
   style.defined.initialLetter = (definedBits & 1 << 29) != 0;
   style.defined.whiteSpace = (definedBits & 1u << 30) != 0;
+#if CROSSPOINT_VECTOR_FONTS
   style.defined.fontFamily = (definedBits & 1u << 31) != 0;
   memcpy(&style.fontFamily, in + offset, sizeof(style.fontFamily));
+#endif
   return true;
 }
 
@@ -1081,9 +1094,11 @@ void CssParser::parseDeclarationIntoStyle(std::string_view decl, CssStyle& style
       style.fontSize = size;
       style.defined.fontSize = 1;
     }
+#if CROSSPOINT_VECTOR_FONTS
   } else if (iequalsAscii(name, "font-family")) {
     style.fontFamily = firstFontFamily(value);
     style.defined.fontFamily = 1;
+#endif
   } else if (iequalsAscii(name, "font-variant") || iequalsAscii(name, "font-variant-caps")) {
     bool smallCaps = false;
     forEachDelimitedToken(value, isAsciiWhitespace, [&](const std::string_view token) {
@@ -1471,9 +1486,9 @@ CssParser::ParseResult CssParser::loadFromStream(HalFile& source, const std::str
   return ruleGrowthStopped_ || inputTruncated || incompleteInput ? ParseResult::Partial : ParseResult::Complete;
 }
 
+#if CROSSPOINT_VECTOR_FONTS
 uint32_t CssParser::hashFontFamily(const std::string_view name) { return hashIgnoringAsciiCase(name); }
 
-#if CROSSPOINT_VECTOR_FONTS
 void CssParser::parseFontFace(const std::string_view declBlock, const std::string_view baseDir) {
   CssFontFace face;
   std::string_view src;

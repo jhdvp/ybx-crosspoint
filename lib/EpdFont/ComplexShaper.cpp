@@ -74,22 +74,28 @@ uint32_t transientFailures() { return gFailures + gUnavailable; }
 
 // `growth` is what the allocation adds to the heap in use; `block` is the
 // contiguous size it needs (they differ for realloc).
-bool admits(const size_t growth, const size_t block) {
-  if (gCurrent > gBudget || growth > gBudget - gCurrent || block > SIZE_MAX - kHeader) return false;
+bool admitsWithFree(const size_t growth, const size_t block, const size_t requiredFree) {
+  if (gCurrent > gBudget || growth > gBudget - gCurrent || block > SIZE_MAX - kHeader ||
+      requiredFree > SIZE_MAX - kHeader) {
+    return false;
+  }
 #if defined(ESP_PLATFORM) && defined(BOARD_HAS_PSRAM)
   const auto psram = HalMemory::getPsramHeap();
   const auto internal = HalMemory::getInternalHeap();
-  return psram.freeBytes >= growth + kHeader + kPsramReserve && psram.largestBlockBytes >= block + kHeader &&
-         internal.freeBytes >= kHeader + kInternalReserve;
+  return psram.freeBytes >= requiredFree + kHeader + kPsramReserve &&
+         psram.largestBlockBytes >= block + kHeader && internal.freeBytes >= kHeader + kInternalReserve;
 #else
 #ifdef BOARD_HAS_PSRAM
   constexpr size_t kHeapReserve = kPsramReserve;
 #else
   constexpr size_t kHeapReserve = kInternalReserve;
 #endif
-  return ESP.getFreeHeap() >= growth + kHeader + kHeapReserve && ESP.getMaxAllocHeap() >= block + kHeader;
+  return ESP.getFreeHeap() >= requiredFree + kHeader + kHeapReserve &&
+         ESP.getMaxAllocHeap() >= block + kHeader;
 #endif
 }
+
+bool admits(const size_t growth, const size_t block) { return admitsWithFree(growth, block, growth); }
 
 void* boardMalloc(const size_t size) {
 #if defined(ESP_PLATFORM)
@@ -168,7 +174,7 @@ void* budgetedRealloc(void* ptr, const size_t size) {
   const size_t old = blockSize(ptr);
   if (size > old) {
     const size_t growth = size - old;
-    if (size > SIZE_MAX - kHeader || !admits(growth, size)) {
+    if (size > SIZE_MAX - kHeader || !admitsWithFree(growth, size, size)) {
       noteFailure(size);
       return nullptr;
     }

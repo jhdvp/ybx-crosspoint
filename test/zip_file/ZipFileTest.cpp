@@ -23,6 +23,15 @@ const std::vector<uint8_t> DEFLATED_BYTES = {0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x57,
                                              0xc9, 0x48, 0x55, 0x48, 0x49, 0x4d, 0xcb, 0x49, 0x2c, 0x49, 0x4d, 0x51,
                                              0x48, 0xcd, 0x2b, 0x29, 0xaa, 0xd4, 0x53, 0xf0, 0xa0, 0xa5, 0x34, 0x00};
 
+uint32_t crc32(const std::string& bytes) {
+  uint32_t crc = 0xFFFFFFFFu;
+  for (const unsigned char byte : bytes) {
+    crc ^= byte;
+    for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return ~crc;
+}
+
 void putLe16(std::vector<uint8_t>& out, uint16_t value) {
   out.push_back(static_cast<uint8_t>(value));
   out.push_back(static_cast<uint8_t>(value >> 8));
@@ -43,12 +52,12 @@ class ZipBuilder {
   ZipBuilder& addStored(const std::string& name, const std::string& content, const std::string& extra = "",
                         const std::string& comment = "") {
     entries.push_back({name, std::vector<uint8_t>(content.begin(), content.end()),
-                       static_cast<uint32_t>(content.size()), METHOD_STORED, extra, comment, 0});
+                       static_cast<uint32_t>(content.size()), METHOD_STORED, extra, comment, crc32(content), 0});
     return *this;
   }
 
   ZipBuilder& addDeflated(const std::string& name, const std::vector<uint8_t>& raw, uint32_t uncompressedSize) {
-    entries.push_back({name, raw, uncompressedSize, METHOD_DEFLATED, "", "", 0});
+    entries.push_back({name, raw, uncompressedSize, METHOD_DEFLATED, "", "", 0, 0});
     return *this;
   }
 
@@ -61,7 +70,7 @@ class ZipBuilder {
       putLe16(out, 0);   // flags
       putLe16(out, entry.method);
       putLe32(out, 0);  // time + date
-      putLe32(out, 0);  // crc, not checked by the reader
+      putLe32(out, entry.crc32);
       putLe32(out, static_cast<uint32_t>(entry.data.size()));
       putLe32(out, entry.uncompressedSize);
       putLe16(out, static_cast<uint16_t>(entry.name.size()));
@@ -78,7 +87,7 @@ class ZipBuilder {
       putLe16(out, 0);   // flags
       putLe16(out, entry.method);
       putLe32(out, 0);  // time + date
-      putLe32(out, 0);  // crc
+      putLe32(out, entry.crc32);
       putLe32(out, static_cast<uint32_t>(entry.data.size()));
       putLe32(out, entry.uncompressedSize);
       putLe16(out, static_cast<uint16_t>(entry.name.size()));
@@ -114,6 +123,7 @@ class ZipBuilder {
     uint16_t method;
     std::string extra;
     std::string comment;
+    uint32_t crc32;
     uint32_t localOffset;
   };
   std::vector<Entry> entries;
@@ -185,6 +195,30 @@ TEST_F(ZipFileTest, ReportsSizesForStoredAndDeflatedEntries) {
   ZipFile zip(path);
   EXPECT_EQ(sizeOf(zip, "mimetype"), 20u);
   EXPECT_EQ(sizeOf(zip, "OEBPS/chapter.xhtml"), DEFLATED_TEXT.size());
+}
+
+TEST_F(ZipFileTest, ContentKeyTracksSamePathEntryReplacement) {
+  ZipBuilder original;
+  original.addStored("mimetype", "application/epub+zip").addStored("OEBPS/font.otf", "AAAA");
+  install(original);
+  ZipFile zip(path);
+  uint32_t originalKey = 0;
+  ASSERT_TRUE(zip.computeContentKey(originalKey));
+  EXPECT_NE(originalKey, 0u);
+
+  ZipBuilder identical;
+  identical.addStored("mimetype", "application/epub+zip").addStored("OEBPS/font.otf", "AAAA");
+  install(identical);
+  uint32_t identicalKey = 0;
+  ASSERT_TRUE(zip.computeContentKey(identicalKey));
+  EXPECT_EQ(identicalKey, originalKey);
+
+  ZipBuilder replacement;
+  replacement.addStored("mimetype", "application/epub+zip").addStored("OEBPS/font.otf", "BBBB");
+  install(replacement);
+  uint32_t replacementKey = 0;
+  ASSERT_TRUE(zip.computeContentKey(replacementKey));
+  EXPECT_NE(replacementKey, originalKey);
 }
 
 TEST_F(ZipFileTest, ExtractsStoredAndDeflatedEntriesToMemory) {

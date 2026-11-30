@@ -92,8 +92,10 @@ class CssParser {
    */
   ParseResult loadFromStream(HalFile& source, std::string_view baseDir = {});
 
+#if CROSSPOINT_VECTOR_FONTS
   /** Case-insensitive font-family identity; never 0. */
   [[nodiscard]] static uint32_t hashFontFamily(std::string_view name);
+#endif
 
 #if CROSSPOINT_VECTOR_FONTS
   /** @font-face rules collected by loadFromStream, in source order. */

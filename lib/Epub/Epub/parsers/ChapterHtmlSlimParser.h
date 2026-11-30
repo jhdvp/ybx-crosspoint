@@ -91,8 +91,10 @@ class ChapterHtmlSlimParser {
     // Inline font size: a multiple of the parent size, or of the body size when rem.
     bool hasFontScale = false, fontScaleRem = false;
     float fontScale = 1.0f;
+#if CROSSPOINT_VECTOR_FONTS
     bool hasFontFamily = false;
     uint32_t fontFamily = 0;  // CssStyle::fontFamily
+#endif
   };
   std::vector<StyleStackEntry> inlineStyleStack;
   std::vector<BlockStyle> blockStyleStack;  // accumulated block styles from open ancestor elements
@@ -112,12 +114,14 @@ class ChapterHtmlSlimParser {
   bool effectiveSub = false;
   bool effectiveSmallCaps = false;
   bool effectivePreserveWhitespace = false;
+#if CROSSPOINT_VECTOR_FONTS
   // Embedded font-family for the next word after PublisherFonts filtering; 0 = reader font.
   uint32_t effectiveFontFamily = 0;
   // Root-declared or predominant prose family, kept in the reader font in Accents mode.
   uint32_t bodyFontFamily = 0;
   bool bodyFontDetected = false;
   bool detectBodyFont();
+#endif
   bool pendingPageBreak = false;  // set when a page-break-after element closes
 
   // Initial letter captured from a ::first-letter block or a leading float/initial-letter span,

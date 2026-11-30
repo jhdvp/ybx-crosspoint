@@ -8,7 +8,7 @@
 #include <Memory.h>
 #include <MemoryManager.h>
 #include <Utf8.h>
-#include <XmlParserUtils.h>
+#include "../../../XmlParserUtils/XmlParserUtils.h"
 #include <expat.h>
 
 #include <algorithm>
@@ -101,6 +101,7 @@ bool matches(const char* tag_name, const char* const* possible_tags, size_t coun
 
 namespace {
 
+#if CROSSPOINT_VECTOR_FONTS
 // A prefix scan identifies paragraph-defined body fonts before any pages are laid out.
 constexpr size_t BODY_FONT_SCAN_BYTES = 64 * 1024;
 
@@ -212,6 +213,8 @@ class BodyFontProbe {
   }
 };
 
+#endif
+
 }  // namespace
 
 bool isNonVisibleTextTag(const char* name) { return VisibleTextUtils::isNonVisibleElement(name); }
@@ -302,10 +305,12 @@ void ChapterHtmlSlimParser::applyInlinePresentationToEntry(StyleStackEntry& entr
     entry.hasSmallCaps = true;
     entry.smallCaps = css.smallCaps;
   }
+#if CROSSPOINT_VECTOR_FONTS
   if (css.defined.fontFamily) {
     entry.hasFontFamily = true;
     entry.fontFamily = css.fontFamily;
   }
+#endif
 }
 
 void ChapterHtmlSlimParser::applyVerticalAlignToEntry(StyleStackEntry& entry, const CssStyle& css) {
@@ -399,11 +404,15 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
   effectiveTextAlign = currentCssStyle.textAlign;
   effectiveSup = false;
   effectiveSub = false;
+#if CROSSPOINT_VECTOR_FONTS
   uint32_t fontFamily = 0;
+#endif
 
   // Apply inline style stack in order
   for (const auto& entry : inlineStyleStack) {
+#if CROSSPOINT_VECTOR_FONTS
     if (entry.hasFontFamily) fontFamily = entry.fontFamily;
+#endif
     if (entry.hasBold) {
       effectiveBold = entry.bold;
     }
@@ -440,11 +449,13 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
       if (entry.sub) effectiveSup = false;
     }
   }
+#if CROSSPOINT_VECTOR_FONTS
   if (publisherFonts == PublisherFonts::Off ||
       (publisherFonts == PublisherFonts::Accents && fontFamily == bodyFontFamily)) {
     fontFamily = 0;
   }
   effectiveFontFamily = fontFamily;
+#endif
 
   // Keep flow direction in the active empty text block. Inline direction remains
   // available for CSS inheritance without replacing the paragraph's base direction.
@@ -876,13 +887,23 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
   }
   // The paragraph's first word picks the block's family; words in another family get a slot.
   BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
+#if CROSSPOINT_VECTOR_FONTS
   if (currentTextBlock->isEmpty() || listItemBulletOnly) blockStyle.fontFamily = effectiveFontFamily;
+#endif
   uint8_t sizeSlot = 0;
+#if CROSSPOINT_VECTOR_FONTS
   if ((inlineScale > 0.0f && (inlineSize.valid || inlineScale != blockStyle.fontScale)) ||
       effectiveFontFamily != blockStyle.fontFamily) {
+#else
+  if (inlineScale > 0.0f && (inlineSize.valid || inlineScale != blockStyle.fontScale)) {
+#endif
     const float scale = inlineScale > 0.0f ? std::clamp(inlineScale, 0.5f, 3.0f)
                                            : (inlineSize.valid ? inlineSize.scale : blockStyle.fontScale);
+#if CROSSPOINT_VECTOR_FONTS
     sizeSlot = currentTextBlock->sizeSlotFor(scale, effectiveFontFamily);
+#else
+    sizeSlot = currentTextBlock->sizeSlotFor(scale, 0);
+#endif
   }
   currentTextBlock->addWord(partWordBuffer, fontStyle, false, nextWordContinues, partWordVisibleOffset, linkId,
                             sizeSlot, effectivePreserveWhitespace);
@@ -2406,10 +2427,12 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     // <small>/<big> default to the browser's relative sizes.
     const float tagScale = strcmp(name, "small") == 0 ? 0.83f : (strcmp(name, "big") == 0 ? 1.2f : 0.0f);
     const bool sized = cssStyle.hasFontSize() || tagScale > 0.0f;
+#if CROSSPOINT_VECTOR_FONTS
     if (!self->bodyFontDetected && cssStyle.defined.fontFamily &&
         (strcmp(name, "html") == 0 || strcmp(name, "body") == 0)) {
       self->bodyFontFamily = cssStyle.fontFamily;
     }
+#endif
     if (sized || cssStyle.hasFontWeight() || cssStyle.hasFontStyle() || cssStyle.hasTextDecoration() ||
         cssStyle.hasSmallCaps() || cssStyle.defined.whiteSpace || cssStyle.hasDirection() ||
         cssStyle.hasVerticalAlign() || inheritedTableTextAlign || cssStyle.defined.fontFamily) {
@@ -2986,6 +3009,7 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
 
 ChapterHtmlSlimParser::~ChapterHtmlSlimParser() { abortParse(); }
 
+#if CROSSPOINT_VECTOR_FONTS
 bool ChapterHtmlSlimParser::detectBodyFont() {
   // The bounded ancestor/usage tables exceed the task's small stack budget.
   auto probe = makeUniqueNoThrow<BodyFontProbe>(*cssParser);
@@ -2996,11 +3020,19 @@ bool ChapterHtmlSlimParser::detectBodyFont() {
     bodyFontDetected = true;
     return true;
   }
-  probe->attach(xmlParser_);
+  XML_Parser probeParser = createXmlParser();
+  if (probeParser == nullptr) {
+    LOG_ERR("EHP", "OOM: body font probe parser; publisher fonts disabled for this parse");
+    publisherFonts = PublisherFonts::Off;
+    bodyFontFamily = 0;
+    bodyFontDetected = true;
+    return true;
+  }
+  probe->attach(probeParser);
   bool scanFailed = false;
   size_t consumed = 0;
   while (parseFile_.available() > 0 && consumed < BODY_FONT_SCAN_BYTES) {
-    void* const buffer = XML_GetBuffer(xmlParser_, PARSE_BUFFER_SIZE);
+    void* const buffer = XML_GetBuffer(probeParser, PARSE_BUFFER_SIZE);
     if (!buffer) {
       LOG_ERR("EHP", "OOM: body font scan buffer");
       scanFailed = true;
@@ -3013,18 +3045,13 @@ bool ChapterHtmlSlimParser::detectBodyFont() {
       break;
     }
     consumed += length;
-    if (XML_ParseBuffer(xmlParser_, static_cast<int>(length), parseFile_.available() == 0) == XML_STATUS_ERROR) {
+    if (XML_ParseBuffer(probeParser, static_cast<int>(length), parseFile_.available() == 0) == XML_STATUS_ERROR) {
       // The layout pass reports malformed XML and handles tolerated trailing data.
       break;
     }
     delay(1);
   }
-  XML_ParserFree(xmlParser_);
-  xmlParser_ = XML_ParserCreate(nullptr);
-  if (xmlParser_ == nullptr) {
-    LOG_ERR("EHP", "Couldn't recreate parser after body font scan");
-    return false;
-  }
+  destroyXmlParser(probeParser);
   bool rewindFailed = false;
   if (!parseFile_.seek(0)) {
     rewindFailed = true;
@@ -3047,12 +3074,15 @@ bool ChapterHtmlSlimParser::detectBodyFont() {
   bodyFontDetected = true;
   return true;
 }
+#endif
 
 bool ChapterHtmlSlimParser::beginParse() {
   stopRequested = false;
   htmlEnded_ = false;
+#if CROSSPOINT_VECTOR_FONTS
   bodyFontFamily = 0;
   bodyFontDetected = false;
+#endif
   // Initialize block style stack with a root entry representing "no ancestor block elements".
   // The user's paragraph alignment is set as the default so child elements without explicit
   // text-align inherit it correctly through getCombinedBlockStyle.
@@ -3080,7 +3110,7 @@ bool ChapterHtmlSlimParser::beginParse() {
   }
   tableLineVisibleOffsets.clear();
 
-  xmlParser_ = XML_ParserCreate(nullptr);
+  xmlParser_ = createXmlParser();
   if (!xmlParser_) {
     LOG_ERR("EHP", "Couldn't allocate memory for parser");
     return false;
@@ -3097,10 +3127,12 @@ bool ChapterHtmlSlimParser::beginParse() {
     popupFn();
   }
 
+#if CROSSPOINT_VECTOR_FONTS
   if (publisherFonts == PublisherFonts::Accents && embeddedStyle && cssParser && !detectBodyFont()) {
     abortParse();
     return false;
   }
+#endif
 
   auto paragraphAlignmentBlockStyle = BlockStyle();
   paragraphAlignmentBlockStyle.textAlignDefined = true;
@@ -3253,11 +3285,13 @@ int ChapterHtmlSlimParser::fontIdForScale(const float scale) const {
   return variant != 0 ? variant : fontId;
 }
 
-int ChapterHtmlSlimParser::fontIdFor(const float scale, const uint32_t family) const {
+int ChapterHtmlSlimParser::fontIdFor(const float scale, [[maybe_unused]] const uint32_t family) const {
+#if CROSSPOINT_VECTOR_FONTS
   if (family != 0) {
     const int embedded = renderer.resolveFontFamily(family, scale);
     if (embedded != 0) return embedded;
   }
+#endif
   return fontIdForScale(scale);
 }
 
