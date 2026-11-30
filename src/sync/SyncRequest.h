@@ -11,7 +11,7 @@
 // so C3 callers hold a FrameBufferLoan with rendering locked while this object lives.
 class SyncRequest {
  public:
-  // One clipping may occupy 24 KiB when its 4 KiB text is JSON-escaped.
+  // Shared request/response buffer for bookmark and reading-session batches.
   static constexpr size_t BUFFER_SIZE = 32 * 1024;
 
   SyncRequest();

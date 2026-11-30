@@ -104,8 +104,9 @@ reported, and the envelope `event.ts` carries the same uncertainty. Both
 mid-session (SNTP after boot) still places the start: it is back-computed from
 the first counted dwell whose clock was known, so a session that began before
 the sync is not reported with `start_time` `0`. EPUB retains basis-point
-precision; TXT/XTC may report whole-percent steps. The document hash is
-calculated lazily only when an emit-worthy summary and a subscriber exist.
+precision; TXT/XTC may report whole-percent steps. The sync history calculates
+the document id with the configured KOSync matching method; plugins always
+receive the binary id.
 
 The firmware also appends every emit-worthy summary to its own history,
 `/.crosspoint/reading_sessions.jsonl`, with or without a subscriber. That

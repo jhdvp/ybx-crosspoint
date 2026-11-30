@@ -402,7 +402,11 @@ static std::vector<WifiCredential> pickSleepNetworks() {
 // skipped below 20% battery; every reason
 // for not connecting is logged, because sleep itself never reports a failure.
 static bool joinWifiForSleep(const bool showPopup) {
-  if (WiFi.status() == WL_CONNECTED) return true;
+  if (WiFi.status() == WL_CONNECTED) {
+    // Modem sleep can stall the same requests even when no join was needed.
+    WiFi.setSleep(false);
+    return true;
+  }
   // Plugin delivery and book sync both call this; a failed join is not repeated in the same sleep.
   if (sleepJoinFailed) return false;
   sleepJoinFailed = true;

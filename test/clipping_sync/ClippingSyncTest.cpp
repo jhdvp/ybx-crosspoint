@@ -52,11 +52,6 @@ void reset() {
   syncCredentials.enabled = true;
   syncCredentials.customHeaders.clear();
 }
-// Mirrors syncEngine::run for clippings alone.
-bool runClippings() {
-  if (!syncCredentials.enabled) return true;
-  return clippingSync::run(book, "hash");
-}
 void released() {
   auto* scratch = buildscratch::claim(32768);
   assert(scratch == framebuffer.data());
