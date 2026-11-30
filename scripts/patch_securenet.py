@@ -69,7 +69,7 @@ STAGES = (
 # CrossPoint 2.1 carries the reconciled SecureNet series in the SDK gitlink.
 # Accept only that exact commit and file state; unknown or partially patched
 # trees still fail closed in applied_stages().
-COMMITTED_PATCHED_SDK = "de3543e04bb18bb157e226157e07c6fa98a6e71a"
+COMMITTED_PATCHED_SDK = "b0ff53141b9e22ff4ad561223be4cd931c0c6c17"
 COMMITTED_PATCHED_FILES = {
     "libs/network/SecureNet/include/DeadlineDns.h": "c8f5a33c11edaa1edca1147734c66c87489a113e014ba0887b8d5f2229481f2a",
     "libs/network/SecureNet/include/ResumableFetch.h": "85dc1c7ee1e64baa3a1a4fa61ef8ba5557512b46e546d2f87d52e58aee0a2f75",

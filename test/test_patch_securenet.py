@@ -59,5 +59,12 @@ class SecureNetCommittedPatchTest(unittest.TestCase):
     self.assertTrue(self.module["committed_patch_applied"](self.sdk))
 
 
+class SecureNetPinTest(unittest.TestCase):
+  def test_committed_patch_revision_matches_sdk_gitlink(self):
+    module = load_patch_module()
+    pinned = git(ROOT, "rev-parse", "HEAD:freeink-sdk")
+    self.assertEqual(module["COMMITTED_PATCHED_SDK"], pinned)
+
+
 if __name__ == "__main__":
   unittest.main()
