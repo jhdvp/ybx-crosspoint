@@ -8,7 +8,6 @@
 #include <Memory.h>
 #include <MemoryManager.h>
 #include <Utf8.h>
-#include "../../../XmlParserUtils/XmlParserUtils.h"
 #include <expat.h>
 
 #include <algorithm>
@@ -17,6 +16,7 @@
 #include <iterator>
 #include <new>
 
+#include "../../../XmlParserUtils/XmlParserUtils.h"
 #include "Epub.h"
 #include "Epub/Page.h"
 #include "Epub/VisibleTextUtils.h"

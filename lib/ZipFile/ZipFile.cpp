@@ -325,7 +325,7 @@ bool ZipFile::computeContentKey(uint32_t& out) {
   };
   bool sawEntry = false;
   const bool scanned = enumerateFileEntries([&](const std::string_view path, const uint32_t crc32,
-                                                 const uint32_t compressedSize, const uint32_t uncompressedSize) {
+                                                const uint32_t compressedSize, const uint32_t uncompressedSize) {
     sawEntry = true;
     for (const char byte : path) mixByte(static_cast<uint8_t>(byte));
     mixByte(0);
