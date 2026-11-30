@@ -3025,12 +3025,16 @@ bool ChapterHtmlSlimParser::detectBodyFont() {
     LOG_ERR("EHP", "Couldn't recreate parser after body font scan");
     return false;
   }
-  parseFile_.close();
-  if (!Storage.openFileForRead("EHP", filepath, parseFile_)) {
-    LOG_ERR("EHP", "Failed to rewind after body font scan");
-    return false;
+  bool rewindFailed = false;
+  if (!parseFile_.seek(0)) {
+    rewindFailed = true;
+    parseFile_.close();
+    if (!Storage.openFileForRead("EHP", filepath, parseFile_)) {
+      LOG_ERR("EHP", "Failed to rewind after body font scan");
+      return false;
+    }
   }
-  if (scanFailed) {
+  if (scanFailed || rewindFailed) {
     LOG_ERR("EHP", "Body font scan failed; publisher fonts disabled for this parse");
     publisherFonts = PublisherFonts::Off;
     bodyFontFamily = 0;

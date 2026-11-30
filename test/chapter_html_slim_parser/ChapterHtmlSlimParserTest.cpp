@@ -1597,6 +1597,8 @@ class PublisherBodyFontTest : public ChapterBlockDecorationTest {
   }
   void TearDown() override {
     parser.abortParse();
+    HalFileTest::failNextRead = false;
+    HalFileTest::failNextSeek = false;
     std::filesystem::remove_all(directory);
   }
   void parse(const std::string& html, PublisherFonts mode = PublisherFonts::Accents) {
@@ -1724,6 +1726,30 @@ TEST_F(PublisherBodyFontTest, ProbeAllocationFailureFallsBackToReaderFont) {
   output.close();
   parser.setPublisherFonts(PublisherFonts::Accents);
   memoryTest::failNextNoThrowAllocation = true;
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_TRUE(parser.bodyFontDetected);
+  EXPECT_EQ(fontFor("Body"), 0);
+  EXPECT_EQ(fontFor("Heading"), 0);
+}
+
+TEST_F(PublisherBodyFontTest, ProbeShortReadFallsBackToReaderFont) {
+  std::ofstream output(filepath);
+  output << "<html><body><h1>Heading</h1><p class='indent'>Body</p></body></html>";
+  output.close();
+  parser.setPublisherFonts(PublisherFonts::Accents);
+  HalFileTest::failNextRead = true;
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_TRUE(parser.bodyFontDetected);
+  EXPECT_EQ(fontFor("Body"), 0);
+  EXPECT_EQ(fontFor("Heading"), 0);
+}
+
+TEST_F(PublisherBodyFontTest, ProbeRewindFailureFallsBackToReaderFont) {
+  std::ofstream output(filepath);
+  output << "<html><body><h1>Heading</h1><p class='indent'>Body</p></body></html>";
+  output.close();
+  parser.setPublisherFonts(PublisherFonts::Accents);
+  HalFileTest::failNextSeek = true;
   ASSERT_TRUE(parser.parseAndBuildPages());
   EXPECT_TRUE(parser.bodyFontDetected);
   EXPECT_EQ(fontFor("Body"), 0);
