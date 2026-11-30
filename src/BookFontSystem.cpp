@@ -59,7 +59,11 @@ void BookFontSystem::open(const std::shared_ptr<Epub>& epub, GfxRenderer& render
   loaded_.reserve(MAX_LOADED);
 
   std::vector<CssFontFace> faces;
-  if (!CssParser::loadFontFaces(epub->getCachePath(), faces)) return;
+  uint32_t contentKey = 0;
+  if (!CssParser::loadFontFaces(epub->getCachePath(), faces, &contentKey) || contentKey == 0 ||
+      contentKey != epub->getContentKey()) {
+    return;
+  }
   families_.reserve(faces.size());
   for (CssFontFace& face : faces) {
     auto family = std::find_if(families_.begin(), families_.end(),

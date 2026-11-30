@@ -113,10 +113,20 @@ class FeatureBuilder {
     unsigned stage[2];
   };
 
-  std::vector<Info> infos;
-  std::vector<Pause> pauses[2];
+  Vector<Info> infos;
+  Vector<Pause> pauses[2];
   unsigned currentStage[2] = {0, 0};
   bool isSimple = true;  // no shaper features: HarfBuzz sorts only after merging
+
+  bool reserve() {
+    constexpr size_t MAX_FEATURES = 64;
+    constexpr size_t MAX_GSUB_PAUSES = 32;
+    constexpr size_t MAX_GPOS_PAUSES = 8;
+    const size_t bytes = MAX_FEATURES * sizeof(Info) + MAX_GSUB_PAUSES * sizeof(Pause) + MAX_GPOS_PAUSES * sizeof(Pause);
+    if (!heapAvailable(bytes)) return false;
+    return infos.reserve(MAX_FEATURES) && pauses[GSUB].reserve(MAX_GSUB_PAUSES) &&
+           pauses[GPOS].reserve(MAX_GPOS_PAUSES);
+  }
 
   void add(const uint32_t t, const uint8_t flags = 0, const unsigned value = 1) {
     infos.push_back(Info{t,
@@ -298,6 +308,7 @@ class PlanBuilder {
     chooseShaper();
 
     FeatureBuilder b;
+    if (!b.reserve()) return false;
     collectDefaultFeatures(b);
     if (plan_.shaper == ShaperKind::Indic) {
       b.isSimple = false;
@@ -311,7 +322,7 @@ class PlanBuilder {
     b.sortAndMerge();
 
     unsigned requiredStage[2] = {0, 0};
-    mapFeatures(b, requiredStage);
+    if (!mapFeatures(b, requiredStage)) return false;
     b.pause(GSUB, Pause::None);
     b.pause(GPOS, Pause::None);
     if (!planLookups(b, requiredStage)) return false;
@@ -355,7 +366,7 @@ class PlanBuilder {
 
   // First half: which requested features the font has, and the mask bits
   // each gets.
-  void mapFeatures(const FeatureBuilder& builder, unsigned* requiredStage) {
+  bool mapFeatures(const FeatureBuilder& builder, unsigned* requiredStage) {
     // The language system's features; earlier entries win.
     const auto findFeatureIndex = [&](const int t, const uint32_t featureT) -> unsigned {
       const Table& langSys = systems_[t].ls.langSys;
@@ -367,6 +378,7 @@ class PlanBuilder {
     };
 
     features_.clear();
+    if (!heapAvailable(builder.infos.size() * sizeof(FeatureMap))) return false;
     features_.reserve(builder.infos.size());
     plan_.globalMask = GLOBAL_BIT_MASK;
     unsigned nextBit = FIRST_FEATURE_BIT;
@@ -404,6 +416,7 @@ class PlanBuilder {
       stableSort(features_.data(), features_.data() + features_.size(),
                  [](const FeatureMap& a, const FeatureMap& b) { return a.tag < b.tag; });
     }
+    return true;
   }
 
   // Second half: each stage's lookups, sorted by index with duplicates merged.
@@ -421,11 +434,10 @@ class PlanBuilder {
       for (const FeatureMap& m : features_) total += featureLookups(m.index[t]).u16(2);
       if (total > MAX_PLANNED_LOOKUPS) return false;
       if (!heapAvailable(total * sizeof(PlannedLookup) + builder.currentStage[t] * sizeof(Stage))) return false;
-      std::vector<PlannedLookup>& list = plan_.lookups[t];
+      Vector<PlannedLookup>& list = plan_.lookups[t];
       list.clear();
-      list.reserve(total);
       plan_.stages[t].clear();
-      plan_.stages[t].reserve(builder.currentStage[t]);
+      if (!list.reserve(total) || !plan_.stages[t].reserve(builder.currentStage[t])) return false;
 
       const auto addLookups = [&](const unsigned featureIndex, const uint32_t mask, const uint8_t flags) {
         const Table feature = featureLookups(featureIndex);
@@ -488,7 +500,7 @@ class PlanBuilder {
   Plan& plan_;
   const Face& face_;
   TableSystem systems_[2];
-  std::vector<FeatureMap> features_;
+  Vector<FeatureMap> features_;
 };
 
 bool Plan::build(const Face& face, const Script script, const uint32_t* languageTags) {

@@ -93,28 +93,32 @@ if (parsedSize != fileSize) {
 ### Version 77
 
 The header gains a `publisherFonts` byte after `wordSpacingPercent` (0 off, 1 ignore
-body font, 2 all). On PSRAM boards, words and blocks whose CSS `font-family` names an
-`@font-face` font embedded in the book are laid out in that font; their font ids
-come from the family and point size, so cached pages reload them by id.
+body font, 2 all). Publisher Fonts is off by default and is exposed only on PSRAM
+boards. Words and blocks whose CSS `font-family` names an `@font-face` font embedded
+in the book are laid out in that font; their font ids come from the family and point
+size, so cached pages reload them by id.
 
 Ignore Body Font keeps the reader font for the main body family. When no embedded
 font is declared on `html` or `body`, a bounded scan of ordinary paragraph text
 infers that family before layout, so paragraph-defined body fonts use the reader
-font from the first page.
+font from the first page. If that optional scan cannot allocate or read its probe,
+the parse continues with Publisher Fonts disabled.
 
-CSS cache version 20 uses defined-property bit 31 for `font-family` and appends the
+CSS cache version 21 uses defined-property bit 31 for `font-family` and appends the
 family's 32-bit hash to each style. `css_fonts.cache` lists the book's `@font-face`
-rules: a version byte (the CSS cache version), a face count, then per face the
-family hash (u32), flags (bit 0 bold, bit 1 italic), and a length-prefixed (u8)
-source path inside the EPUB.
+rules: a version byte (the CSS cache version), a face count, the EPUB content key
+(u32), then per face the family hash (u32), flags (bit 0 bold, bit 1 italic), and a
+length-prefixed (u8) source path inside the EPUB. The content key hashes the central
+directory's entry paths, CRC32 values, and compressed/uncompressed sizes, so replacing
+a book at the same path cannot reuse font metadata from different font bytes.
 
-### Version 75
+### Version 76
 
-Version 75 shapes Indic text (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya,
+Version 76 shapes Indic text (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya,
 Tamil, Telugu, Kannada, Malayalam, Sinhala) in the book's language. Fonts with
 shaping data form conjuncts, reph and positioned marks from the font's
 OpenType tables (lib/OtShaper), and other fonts reorder pre-base vowel signs;
-both change word widths, so cached word positions from version 73 no longer
+both change word widths, so cached word positions from version 75 no longer
 match. TextBlock's former `hasFocus` byte became a flags byte: bit 1 adds a
 `displayBytes` count (after `paragraphStartWord`), a `displayOff[]` table and
 a `display[]` blob that hold each complex-script word in the form layout
@@ -125,6 +129,12 @@ memory was short keeps the unshaped form it was measured in. Words without a
 display entry are resolved from `text[]` when drawn. Older completed and
 partial section caches rebuild automatically; book metadata and reading
 progress are kept.
+
+### Version 75
+
+Version 75 keeps the binary layout and rebuilds completed and partial sections.
+Headings are no longer hyphenated, which can change cached line breaks and page
+positions. Book metadata and saved progress are kept.
 
 ### Version 74
 

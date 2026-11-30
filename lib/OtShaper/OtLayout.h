@@ -34,7 +34,7 @@ struct LookupSettings {
 // start at.
 Digest lookupDigest(const Face& face, int table, uint32_t lookupIndex);
 // Appends the same digest for each subtable of the lookup, as records.
-void appendSubtableDigests(const Face& face, int table, uint32_t lookupIndex, std::vector<uint8_t>& out);
+void appendSubtableDigests(const Face& face, int table, uint32_t lookupIndex, Vector<uint8_t>& out);
 
 // Applies one GSUB or GPOS lookup across the buffer. GPOS requires buffer.pos
 // to be sized.

@@ -506,6 +506,24 @@ TEST_F(ComplexShaperTest, MakesRoomForANewFaceWhenTheBudgetHoldsOnlyOne) {
   EXPECT_EQ(decode(out).size(), kBengaliShaping[2].count);
 }
 
+TEST_F(ComplexShaperTest, RefusesPlanWhenOnlyFaceMemoryFits) {
+  const char* word = kBengaliShaping[5].utf8;
+  std::string out;
+  ASSERT_TRUE(shaper.shape(word, out));
+  const size_t completeWorkingSet = ComplexShaper::memoryStats().current;
+  EXPECT_GT(completeWorkingSet, fixture().size() + 1024);
+
+  ComplexShaper::releaseAll();
+  ComplexShaper::setMemoryBudget(fixture().size() + 1024);
+  EXPECT_FALSE(shaper.shape(word, out)) << "plan and glyph-buffer memory must share the face budget";
+  EXPECT_GT(ComplexShaper::memoryStats().failures, 0u);
+
+  ComplexShaper::setMemoryBudget(4 << 20);
+  bool shaped = false;
+  for (int i = 0; i < 100 && !shaped; i++) shaped = shaper.shape(word, out);
+  ASSERT_TRUE(shaped) << "the shaper must recover after the budget is raised";
+}
+
 TEST_F(ComplexShaperTest, ReleaseFreesEverythingAndRebuilds) {
   std::string out;
   ASSERT_TRUE(shaper.shape(kBengaliShaping[2].utf8, out));

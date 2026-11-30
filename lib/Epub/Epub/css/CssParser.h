@@ -1,6 +1,7 @@
 #pragma once
 
 #include <HalStorage.h>
+#include <VectorFontSupport.h>
 
 #include <memory>
 #include <string>
@@ -39,6 +40,7 @@ struct CssAncestor {
   uint8_t classCount = 0;
 };
 
+#if CROSSPOINT_VECTOR_FONTS
 // One @font-face rule. href is the src url joined to the stylesheet's directory inside the
 // EPUB, not yet normalised (it may contain "../" or %-escapes).
 struct CssFontFace {
@@ -47,6 +49,7 @@ struct CssFontFace {
   bool italic = false;
   std::string href;
 };
+#endif
 
 class CssParser {
  public:
@@ -70,7 +73,7 @@ class CssParser {
   };
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
-  static constexpr uint8_t CSS_CACHE_VERSION = 20;
+  static constexpr uint8_t CSS_CACHE_VERSION = 21;
 
   explicit CssParser(std::string cachePath) : cachePath(std::move(cachePath)) {}
   ~CssParser() = default;
@@ -89,17 +92,19 @@ class CssParser {
    */
   ParseResult loadFromStream(HalFile& source, std::string_view baseDir = {});
 
-  /** @font-face rules collected by loadFromStream, in source order. */
-  [[nodiscard]] const std::vector<CssFontFace>& fontFaces() const { return fontFaces_; }
-
   /** Case-insensitive font-family identity; never 0. */
   [[nodiscard]] static uint32_t hashFontFamily(std::string_view name);
 
-  /** Write fontFaces() next to the rule cache. An empty list removes the file. */
-  bool saveFontFaces() const;
+#if CROSSPOINT_VECTOR_FONTS
+  /** @font-face rules collected by loadFromStream, in source order. */
+  [[nodiscard]] const std::vector<CssFontFace>& fontFaces() const { return fontFaces_; }
+
+  /** Write fontFaces() next to the rule cache, keyed by the EPUB content identity. */
+  bool saveFontFaces(uint32_t contentKey) const;
 
   /** Read the faces saveFontFaces() wrote for the book cached at cachePath. */
-  static bool loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out);
+  static bool loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out, uint32_t* contentKey);
+#endif
 
   /**
    * Look up the style for an HTML element, merging every matching rule in specificity order.
@@ -150,7 +155,9 @@ class CssParser {
     styleCount_ = styleCapacity_ = 0;
     ruleGrowthStopped_ = false;
     hasIdRules_ = hasCompoundRules_ = hasContextualRules_ = hasFirstLetterRules_ = false;
+#if CROSSPOINT_VECTOR_FONTS
     fontFaces_.clear();
+#endif
   }
 
   /**
@@ -237,10 +244,14 @@ class CssParser {
   bool hasFirstLetterRules_ = false;
 
   std::string cachePath;
+#if CROSSPOINT_VECTOR_FONTS
   std::vector<CssFontFace> fontFaces_;
+#endif
 
   // Internal parsing helpers
+#if CROSSPOINT_VECTOR_FONTS
   void parseFontFace(std::string_view declBlock, std::string_view baseDir);
+#endif
   bool restoreCacheBackupIfNeeded() const;
   void processRuleBlockWithStyle(std::string_view selectorGroup, const CssStyle& style);
   [[nodiscard]] int compareEntryToPieces(const SelectorEntry& entry, const KeyPieces& key,

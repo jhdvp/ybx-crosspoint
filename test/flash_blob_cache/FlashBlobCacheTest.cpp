@@ -6,6 +6,7 @@
 #include <map>
 #include <vector>
 
+#include "ComplexShaper.h"
 #include "FlashBlobCache.h"
 
 // Fake NOR partition for FlashBlobCache's backend: erase sets bytes to 0xFF,
@@ -99,6 +100,7 @@ class FlashBlobCacheTest : public testing::Test {
   void TearDown() override {
     for (const uint8_t* p : live) FlashBlobCache::release(const_cast<uint8_t*>(p));
     EXPECT_TRUE(fake::maps.empty());
+    ComplexShaper::setMemoryBudget(4 << 20);
   }
 
   const uint8_t* acquire(const std::vector<uint8_t>& blob) {
@@ -211,6 +213,16 @@ TEST_F(FlashBlobCacheTest, RecyclesTheOldestIdleSlotButNeverAMappedOne) {
   const uint8_t* evicted = acquire(blobs[1]);
   ASSERT_NE(evicted, nullptr);
   EXPECT_GT(gReads, 0) << "blob 1 was the oldest idle entry and should have been recycled";
+}
+
+TEST_F(FlashBlobCacheTest, CopyBufferRespectsTheShapingBudget) {
+  const auto blob = makeBlob(8192, 9);
+  ComplexShaper::setMemoryBudget(1024);
+  EXPECT_EQ(acquire(blob), nullptr);
+  EXPECT_EQ(fake::erases, 0) << "a refused copy buffer must not erase a flash slot";
+
+  ComplexShaper::setMemoryBudget(4 << 20);
+  EXPECT_NE(acquire(blob), nullptr);
 }
 
 TEST_F(FlashBlobCacheTest, DeclinesWhatItCannotHold) {

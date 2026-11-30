@@ -11,6 +11,7 @@
 #include <PngToBmpConverter.h>
 #include <Txt.h>
 #include <Utf8.h>
+#include <VectorFontSupport.h>
 #include <ZipFile.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -27,6 +28,37 @@
 
 Epub::Epub(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)) {
   cachePath = cacheDir + "/epub_" + std::to_string(std::hash<std::string>{}(this->filepath));
+}
+
+bool Epub::computeContentKey() {
+  contentKey_ = 0;
+  contentKeyValid_ = false;
+#if CROSSPOINT_VECTOR_FONTS
+  uint32_t hash = 2166136261u;
+  const auto mixByte = [&hash](const uint8_t byte) {
+    hash ^= byte;
+    hash *= 16777619u;
+  };
+  const auto mix32 = [&mixByte](const uint32_t value) {
+    for (int shift = 0; shift < 32; shift += 8) mixByte(static_cast<uint8_t>(value >> shift));
+  };
+  bool sawEntry = false;
+  const bool scanned = ZipFile(filepath).enumerateFileEntries(
+      [&](const std::string_view path, const uint32_t crc32, const uint32_t compressedSize,
+          const uint32_t uncompressedSize) {
+        sawEntry = true;
+        for (const char byte : path) mixByte(static_cast<uint8_t>(byte));
+        mixByte(0);
+        mix32(crc32);
+        mix32(uncompressedSize);
+        mix32(compressedSize);
+      });
+  if (scanned && sawEntry) {
+    contentKey_ = hash ? hash : 1;
+    contentKeyValid_ = true;
+  }
+#endif
+  return contentKeyValid_;
 }
 
 bool Epub::findContentOpfFile(std::string* contentOpfFile, ZipFile* sharedZip) const {
@@ -307,7 +339,8 @@ CssParser::ParseResult Epub::parseCssFiles(const CssParser::CacheStatus existing
     std::sort(dedupEntries.get(), dedupEntries.get() + cssFiles.size(),
               [](const CssDedupEntry& lhs, const CssDedupEntry& rhs) { return lhs.pathHash < rhs.pathHash; });
 
-    ZipFile(filepath).enumerateFileEntries([&](std::string_view entryPath, uint32_t crc32, uint32_t compressedSize) {
+    ZipFile(filepath).enumerateFileEntries([&](std::string_view entryPath, uint32_t crc32, uint32_t compressedSize,
+                                               uint32_t) {
       if (!FsHelpers::hasCssExtension(entryPath)) {
         return;
       }
@@ -437,9 +470,11 @@ CssParser::ParseResult Epub::parseCssFiles(const CssParser::CacheStatus existing
     cssParser->clear();
     return CssParser::ParseResult::Error;
   }
-  if (!cssParser->saveFontFaces()) {
+#if CROSSPOINT_VECTOR_FONTS
+  if (!cssParser->saveFontFaces(contentKey_)) {
     LOG_ERR("EBP", "Failed to save @font-face rules");
   }
+#endif
 
   LOG_DBG("EBP", "Loaded %zu CSS style rules from %zu files (%zu identical duplicates skipped, %s)",
           cssParser->ruleCount(), cssFiles.size(), skippedDuplicates,
@@ -470,6 +505,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
   LOG_DBG("EBP", "Loading ePub: %s", filepath.c_str());
 
   if (!openProtection()) return false;
+
+#if CROSSPOINT_VECTOR_FONTS
+  if (!Txt::isTxtOrMd(filepath)) computeContentKey();
+#endif
 
   // Initialize spine/TOC cache
   bookMetadataCache = makeUniqueNoThrow<BookMetadataCache>(cachePath);

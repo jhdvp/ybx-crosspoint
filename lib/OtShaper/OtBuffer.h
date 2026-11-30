@@ -2,11 +2,140 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <cstdlib>
+#include <limits>
+#include <new>
+#include <type_traits>
+#include <utility>
 
 #include "OtFace.h"
 
 namespace ot {
+
+using AllocateMemory = void* (*)(size_t bytes);
+using DeallocateMemory = void (*)(void* memory);
+void setAllocator(AllocateMemory allocate, DeallocateMemory deallocate);
+void* allocateMemory(size_t bytes);
+void deallocateMemory(void* memory);
+
+template <typename T>
+class Vector {
+  static_assert(std::is_trivially_copyable_v<T>);
+
+ public:
+  using iterator = T*;
+  using const_iterator = const T*;
+
+  Vector() = default;
+  ~Vector() {
+    clear();
+    deallocateMemory(data_);
+  }
+  Vector(const Vector&) = delete;
+  Vector& operator=(const Vector&) = delete;
+  Vector(Vector&& other) noexcept { swap(other); }
+  Vector& operator=(Vector&& other) noexcept {
+    if (this != &other) {
+      clear();
+      deallocateMemory(data_);
+      data_ = nullptr;
+      size_ = capacity_ = 0;
+      swap(other);
+    }
+    return *this;
+  }
+
+  bool reserve(const size_t count) { return count <= capacity_ || grow(count); }
+  bool resize(const size_t count) {
+    if (count > capacity_ && !grow(count)) return false;
+    if (count > size_) {
+      for (size_t i = size_; i < count; ++i) new (static_cast<void*>(data_ + i)) T{};
+    } else {
+      for (size_t i = count; i < size_; ++i) data_[i].~T();
+    }
+    size_ = count;
+    return true;
+  }
+  bool assign(const size_t count, const T& value) {
+    if (!resize(count)) return false;
+    for (size_t i = 0; i < count; ++i) data_[i] = value;
+    return true;
+  }
+  bool push_back(const T& value) {
+    if (size_ == capacity_) {
+      if (capacity_ > std::numeric_limits<size_t>::max() / 2 ||
+          !grow(capacity_ == 0 ? 1 : capacity_ * 2)) {
+        return false;
+      }
+    }
+    new (static_cast<void*>(data_ + size_)) T(value);
+    ++size_;
+    return true;
+  }
+  bool insert(const iterator position, const T& value) {
+    const size_t index = position == data_ ? 0 : static_cast<size_t>(position - data_);
+    if (size_ == capacity_) {
+      if (capacity_ > std::numeric_limits<size_t>::max() / 2 ||
+          !grow(capacity_ == 0 ? 1 : capacity_ * 2)) {
+        return false;
+      }
+    }
+    for (size_t i = size_; i > index; --i) data_[i] = data_[i - 1];
+    new (static_cast<void*>(data_ + index)) T(value);
+    ++size_;
+    return true;
+  }
+  iterator erase(const iterator position) {
+    const size_t index = static_cast<size_t>(position - data_);
+    for (size_t i = index + 1; i < size_; ++i) data_[i - 1] = data_[i];
+    --size_;
+    data_[size_].~T();
+    return data_ + index;
+  }
+
+  void clear() {
+    while (size_ != 0) data_[--size_].~T();
+  }
+  void swap(Vector& other) noexcept {
+    std::swap(data_, other.data_);
+    std::swap(size_, other.size_);
+    std::swap(capacity_, other.capacity_);
+  }
+  [[nodiscard]] bool empty() const { return size_ == 0; }
+  [[nodiscard]] size_t size() const { return size_; }
+  [[nodiscard]] size_t capacity() const { return capacity_; }
+  [[nodiscard]] T* data() { return data_; }
+  [[nodiscard]] const T* data() const { return data_; }
+  [[nodiscard]] T& operator[](const size_t index) { return data_[index]; }
+  [[nodiscard]] const T& operator[](const size_t index) const { return data_[index]; }
+  [[nodiscard]] T& back() { return data_[size_ - 1]; }
+  [[nodiscard]] const T& back() const { return data_[size_ - 1]; }
+  [[nodiscard]] T& front() { return data_[0]; }
+  [[nodiscard]] const T& front() const { return data_[0]; }
+  [[nodiscard]] iterator begin() { return data_; }
+  [[nodiscard]] iterator end() { return data_ == nullptr ? nullptr : data_ + size_; }
+  [[nodiscard]] const_iterator begin() const { return data_; }
+  [[nodiscard]] const_iterator end() const { return data_ == nullptr ? nullptr : data_ + size_; }
+
+ private:
+  bool grow(const size_t count) {
+    if (count > std::numeric_limits<size_t>::max() / sizeof(T)) return false;
+    auto* memory = static_cast<T*>(allocateMemory(count * sizeof(T)));
+    if (memory == nullptr) return false;
+    const size_t oldSize = size_;
+    for (size_t i = 0; i < oldSize; ++i) new (static_cast<void*>(memory + i)) T(data_[i]);
+    clear();
+    deallocateMemory(data_);
+    data_ = memory;
+    size_ = oldSize;
+    capacity_ = count;
+    return true;
+  }
+
+  T* data_ = nullptr;
+  size_t size_ = 0;
+  size_t capacity_ = 0;
+};
 
 // Unicode properties per glyph (HarfBuzz's unicode_props): general category
 // in the low five bits, flags above, and for marks the combining class (for
@@ -149,13 +278,13 @@ constexpr unsigned MAX_CONTEXT_LENGTH = 64;
 // a run is shaped (operations that would exceed the reservation fail the run
 // instead of reallocating).
 struct Buffer {
-  std::vector<GlyphInfo> info;
-  std::vector<GlyphPosition> pos;
+  Vector<GlyphInfo> info;
+  Vector<GlyphPosition> pos;
   // Scratch for passes that rebuild the glyph string (normalization, vowel
   // constraints, dotted circles); swapped with `info`.
-  std::vector<GlyphInfo> scratch;
+  Vector<GlyphInfo> scratch;
   // Scratch for the USE syllable machine: indices of the glyphs it reads.
-  std::vector<uint16_t> indices;
+  Vector<uint16_t> indices;
   unsigned idx = 0;
   // Most glyphs a run may grow to while shaping (see shape()).
   unsigned maxLength = 0;

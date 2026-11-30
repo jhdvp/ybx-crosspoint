@@ -253,7 +253,7 @@ Digest lookupDigest(const Face& face, const int table, const uint32_t lookupInde
   return digest;
 }
 
-void appendSubtableDigests(const Face& face, const int table, const uint32_t lookupIndex, std::vector<uint8_t>& out) {
+void appendSubtableDigests(const Face& face, const int table, const uint32_t lookupIndex, Vector<uint8_t>& out) {
   const Table lookup = face.lookup(table, lookupIndex);
   for (uint16_t i = 0; i < Face::subtableCount(lookup); i++) {
     Digest d;

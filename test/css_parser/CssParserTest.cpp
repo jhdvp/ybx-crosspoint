@@ -651,6 +651,7 @@ TEST_F(CssParserTest, DescendantRetriesWholeChildChain) {
   EXPECT_FALSE(style.hasFontStyle());
 }
 
+#if CROSSPOINT_VECTOR_FONTS
 TEST_F(CssParserTest, CollectsFontFacesAndFontFamilies) {
   CssParser writer(cachePath());
   ASSERT_EQ(loadCss(writer,
@@ -684,15 +685,34 @@ TEST_F(CssParserTest, CollectsFontFacesAndFontFamilies) {
 
   // Families survive the rule cache; faces survive their own file.
   ASSERT_TRUE(writer.saveToCache(true));
-  ASSERT_TRUE(writer.saveFontFaces());
+  ASSERT_TRUE(writer.saveFontFaces(0x10203040u));
   CssParser reader(cachePath());
   ASSERT_EQ(reader.loadFromCache(), CssParser::CacheLoadResult::Complete);
   EXPECT_EQ(reader.resolveStyle("p", "end").fontFamily, faces[0].family);
   std::vector<CssFontFace> loaded;
-  ASSERT_TRUE(CssParser::loadFontFaces(cachePath(), loaded));
+  uint32_t contentKey = 0;
+  ASSERT_TRUE(CssParser::loadFontFaces(cachePath(), loaded, &contentKey));
+  EXPECT_EQ(contentKey, 0x10203040u);
   ASSERT_EQ(loaded.size(), 2u);
   EXPECT_EQ(loaded[1].href, faces[1].href);
   EXPECT_TRUE(loaded[1].bold && loaded[1].italic);
+}
+
+TEST_F(CssParserTest, SamePathFontReplacementChangesCacheIdentity) {
+  CssParser writer(cachePath());
+  ASSERT_EQ(loadCss(writer, "@font-face { font-family: Book; src: url(fonts/book.otf); }"),
+            CssParser::ParseResult::Complete);
+  std::vector<CssFontFace> loaded;
+  uint32_t firstKey = 0;
+  ASSERT_TRUE(writer.saveFontFaces(0x11111111u));
+  ASSERT_TRUE(CssParser::loadFontFaces(cachePath(), loaded, &firstKey));
+  ASSERT_EQ(loaded.size(), 1u);
+  EXPECT_EQ(loaded[0].href, "fonts/book.otf");
+
+  uint32_t replacementKey = 0;
+  ASSERT_TRUE(writer.saveFontFaces(0x22222222u));
+  ASSERT_TRUE(CssParser::loadFontFaces(cachePath(), loaded, &replacementKey));
+  EXPECT_NE(replacementKey, firstKey);
 }
 
 TEST_F(CssParserTest, RejectsFontFacePathsExceedingCacheLimit) {
@@ -713,12 +733,23 @@ TEST_F(CssParserTest, RejectsFontFacePathsExceedingCacheLimit) {
     if (pathLength == 255u) EXPECT_EQ(faces.front().href, baseDir + url);
     EXPECT_EQ(faces.back().href, baseDir + "short.otf");
 
-    ASSERT_TRUE(writer.saveFontFaces());
+    ASSERT_TRUE(writer.saveFontFaces(0x33333333u));
     std::vector<CssFontFace> loaded;
-    ASSERT_TRUE(CssParser::loadFontFaces(cachePath(), loaded));
+    uint32_t contentKey = 0;
+    ASSERT_TRUE(CssParser::loadFontFaces(cachePath(), loaded, &contentKey));
+    EXPECT_EQ(contentKey, 0x33333333u);
     ASSERT_EQ(loaded.size(), faces.size());
     for (size_t i = 0; i < faces.size(); ++i) {
       EXPECT_EQ(loaded[i].href, faces[i].href);
     }
   }
 }
+#else
+TEST_F(CssParserTest, FontFaceParsingDoesNotCreateCacheWithoutVectorFonts) {
+  CssParser writer(cachePath());
+  ASSERT_EQ(loadCss(writer, "@font-face { font-family: Book; src: url(fonts/book.otf); }"),
+            CssParser::ParseResult::Complete);
+  ASSERT_TRUE(writer.saveToCache(true));
+  EXPECT_FALSE(fs::exists(directory_.path() / "css_fonts.cache"));
+}
+#endif

@@ -15,6 +15,7 @@
 #include <memory>
 #include <new>
 
+#include "ComplexShaper.h"
 #include "Fnv1a.h"
 
 // Partition access. The device build maps these onto esp_partition; a host
@@ -195,7 +196,8 @@ const uint8_t* acquire(const uint32_t key, const uint32_t length, const Reader r
   }
   if (victim < 0) return nullptr;
 
-  const std::unique_ptr<uint8_t[]> chunk(new (std::nothrow) uint8_t[kCopyChunk]);
+  std::unique_ptr<uint8_t, decltype(&ComplexShaper::deallocate)> chunk(
+      static_cast<uint8_t*>(ComplexShaper::allocate(kCopyChunk)), &ComplexShaper::deallocate);
   if (!chunk) {
     LOG_ERR("FBC", "OOM: %u-byte copy buffer", kCopyChunk);
     return nullptr;

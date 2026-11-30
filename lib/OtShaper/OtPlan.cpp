@@ -142,7 +142,8 @@ bool Plan::read(const Face& face, const Script s, const uint32_t* languageTags) 
     if (lookupCount > MAX_PLANNED_LOOKUPS || !body.has(at, bytes)) return false;
     if (!heapAvailable(lookupCount * sizeof(PlannedLookup) + stageCount * sizeof(Stage))) return false;
     stages[t].clear();
-    stages[t].reserve(stageCount);
+    lookups[t].clear();
+    if (!stages[t].reserve(stageCount) || !lookups[t].reserve(lookupCount)) return false;
     for (uint16_t i = 0; i < stageCount; i++, at += cppl::STAGE_BYTES) {
       const Stage stage{body.u16(at), static_cast<Pause>(body.u8(at + 2))};
       const uint16_t previous = stages[t].empty() ? 0 : stages[t].back().lastLookup;
@@ -152,8 +153,6 @@ bool Plan::read(const Face& face, const Script s, const uint32_t* languageTags) 
       }
       stages[t].push_back(stage);
     }
-    lookups[t].clear();
-    lookups[t].reserve(lookupCount);
     for (uint16_t i = 0; i < lookupCount; i++, at += cppl::LOOKUP_BYTES) {
       const uint16_t index = body.u16(at);
       if (index >= face.lookupCount(t)) return false;
@@ -204,9 +203,14 @@ void Plan::buildFilters(const Face& face) {
     for (const PlannedLookup& lookup : lookups[t]) subtables += Face::subtableCount(face.lookup(t, lookup.index));
     const uint64_t bytes = (lookups[t].size() + subtables) * DIGEST_BYTES + lookups[t].size() * sizeof(uint32_t);
     if (bytes > UINT32_MAX || !heapAvailable(static_cast<size_t>(bytes))) continue;
-    lookupDigests_[t].resize(lookups[t].size() * DIGEST_BYTES);
-    subtableStarts_[t].reserve(lookups[t].size());
-    subtableDigests_[t].reserve(static_cast<size_t>(subtables) * DIGEST_BYTES);
+    if (!lookupDigests_[t].resize(lookups[t].size() * DIGEST_BYTES) ||
+        !subtableStarts_[t].reserve(lookups[t].size()) ||
+        !subtableDigests_[t].reserve(static_cast<size_t>(subtables) * DIGEST_BYTES)) {
+      lookupDigests_[t].clear();
+      subtableStarts_[t].clear();
+      subtableDigests_[t].clear();
+      continue;
+    }
     for (size_t i = 0; i < lookups[t].size(); i++) {
       writeDigest(lookupDigest(face, t, lookups[t][i].index), lookupDigests_[t].data() + i * DIGEST_BYTES);
       subtableStarts_[t].push_back(static_cast<uint32_t>(subtableDigests_[t].size() / DIGEST_BYTES));

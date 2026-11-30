@@ -35,6 +35,8 @@ target_include_directories(ChapterHtmlSlimParserTest PRIVATE
   ${REPO_ROOT}/lib/XmlParserUtils
 )
 
+target_compile_definitions(ChapterHtmlSlimParserTest PRIVATE CROSSPOINT_TEST=1)
+
 target_link_libraries(ChapterHtmlSlimParserTest PRIVATE
   crosspoint_test_common
   GTest::gtest_main

@@ -43,8 +43,10 @@ constexpr size_t READ_BUFFER_SIZE = 512;
 // bounded to 32KB, and deduplicated style bodies are bounded to about 26KB.
 constexpr size_t MAX_RULES = 1500;
 // @font-face rules kept per book; each holds a short source path.
+#if CROSSPOINT_VECTOR_FONTS
 constexpr size_t MAX_FONT_FACES = 32;
 constexpr size_t MAX_FONT_FACE_HREF = 255;
+#endif
 constexpr size_t SELECTOR_POOL_CAP = 32 * 1024;
 constexpr size_t MAX_UNIQUE_STYLES = 256;
 
@@ -1280,6 +1282,9 @@ CssParser::ParseResult CssParser::loadFromStream(HalFile& source, const std::str
     LOG_ERR("CSS", "Cannot read from invalid file");
     return ParseResult::Error;
   }
+#if !CROSSPOINT_VECTOR_FONTS
+  (void)baseDir;
+#endif
 
   size_t totalRead = 0;
 
@@ -1293,12 +1298,13 @@ CssParser::ParseResult CssParser::loadFromStream(HalFile& source, const std::str
 
   bool inAtRule = false;
   int atDepth = 0;
-  // The at-rule's keyword ("font-face", "media", ...) and whether its body is being
-  // collected into declBuffer as an @font-face.
+  // The at-rule's keyword ("font-face", "media", ...).
   char atKeyword[16];
   size_t atKeywordLen = 0;
   bool atKeywordDone = false;
+#if CROSSPOINT_VECTOR_FONTS
   bool inFontFace = false;
+#endif
 
   int bodyDepth = 0;
   bool skippingRule = false;
@@ -1311,18 +1317,22 @@ CssParser::ParseResult CssParser::loadFromStream(HalFile& source, const std::str
     if (inAtRule) {
       if (c == '{') {
         ++atDepth;
+#if CROSSPOINT_VECTOR_FONTS
         if (atDepth == 1 && std::string_view(atKeyword, atKeywordLen) == "font-face") {
           inFontFace = true;
           declBuffer.clear();
           declarationTruncated = false;
         }
+#endif
       } else if (c == '}') {
         if (atDepth > 0) --atDepth;
         if (atDepth == 0) {
+#if CROSSPOINT_VECTOR_FONTS
           if (inFontFace && !declarationTruncated) parseFontFace(declBuffer, baseDir);
           inFontFace = false;
           declBuffer.clear();
           declarationTruncated = false;
+#endif
           inAtRule = false;
         }
       } else if (c == ';' && atDepth == 0) {
@@ -1333,8 +1343,10 @@ CssParser::ParseResult CssParser::loadFromStream(HalFile& source, const std::str
         } else {
           atKeywordDone = true;
         }
+#if CROSSPOINT_VECTOR_FONTS
       } else if (inFontFace && atDepth == 1 && !declBuffer.push_back(c)) {
         declarationTruncated = true;
+#endif
       }
       return;
     }
@@ -1461,6 +1473,7 @@ CssParser::ParseResult CssParser::loadFromStream(HalFile& source, const std::str
 
 uint32_t CssParser::hashFontFamily(const std::string_view name) { return hashIgnoringAsciiCase(name); }
 
+#if CROSSPOINT_VECTOR_FONTS
 void CssParser::parseFontFace(const std::string_view declBlock, const std::string_view baseDir) {
   CssFontFace face;
   std::string_view src;
@@ -1512,6 +1525,7 @@ void CssParser::parseFontFace(const std::string_view declBlock, const std::strin
     pos = close;
   }
 }
+#endif
 
 // Style resolution
 
@@ -1657,7 +1671,9 @@ CssStyle CssParser::parseInlineStyle(std::string_view styleValue) { return parse
 constexpr char rulesCache[] = "/css_rules.cache";
 constexpr char rulesCacheTmp[] = "/css_rules.cache.tmp";
 constexpr char rulesCacheBackup[] = "/css_rules.cache.bak";
+#if CROSSPOINT_VECTOR_FONTS
 constexpr char fontFacesCache[] = "/css_fonts.cache";
+#endif
 constexpr uint8_t CSS_CACHE_FLAG_PARTIAL = 1 << 0;
 constexpr uint8_t CSS_CACHE_KNOWN_FLAGS = CSS_CACHE_FLAG_PARTIAL;
 
@@ -1689,7 +1705,9 @@ bool CssParser::restoreCacheBackupIfNeeded() const {
 
 void CssParser::deleteCache() const {
   if (hasCache()) Storage.remove((cachePath + rulesCache).c_str());
+#if CROSSPOINT_VECTOR_FONTS
   Storage.remove((cachePath + fontFacesCache).c_str());
+#endif
   Storage.remove((cachePath + rulesCacheTmp).c_str());
   Storage.remove((cachePath + rulesCacheBackup).c_str());
 }
@@ -1836,13 +1854,13 @@ bool CssParser::saveToCache(const bool complete) const {
   return true;
 }
 
-// Layout: version, face count, then per face: family hash, flags (bit 0 bold, bit 1
-// italic), href length, href bytes.
-bool CssParser::saveFontFaces() const {
+// Layout: version, face count, content key (u32), then per face: family hash,
+// flags (bit 0 bold, bit 1 italic), href length, href bytes.
+#if CROSSPOINT_VECTOR_FONTS
+bool CssParser::saveFontFaces(const uint32_t contentKey) const {
   if (cachePath.empty()) return false;
   const std::string path = cachePath + fontFacesCache;
   Storage.remove(path.c_str());
-  if (fontFaces_.empty()) return true;
 
   HalFile file;
   if (!Storage.openFileForWrite("CSS", path, file)) return false;
@@ -1850,6 +1868,7 @@ bool CssParser::saveFontFaces() const {
   const auto put = [&file, &ok](const void* data, const size_t size) { ok = ok && file.write(data, size) == size; };
   const uint8_t header[] = {CSS_CACHE_VERSION, static_cast<uint8_t>(fontFaces_.size())};
   put(header, sizeof(header));
+  put(&contentKey, sizeof(contentKey));
   for (const CssFontFace& face : fontFaces_) {
     const uint8_t flags = (face.bold ? 1 : 0) | (face.italic ? 2 : 0);
     const auto len = static_cast<uint8_t>(std::min(face.href.size(), MAX_FONT_FACE_HREF));
@@ -1867,7 +1886,7 @@ bool CssParser::saveFontFaces() const {
   return true;
 }
 
-bool CssParser::loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out) {
+bool CssParser::loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out, uint32_t* contentKey) {
   out.clear();
   HalFile file;
   if (!Storage.exists((cachePath + fontFacesCache).c_str()) ||
@@ -1876,7 +1895,7 @@ bool CssParser::loadFontFaces(const std::string& cachePath, std::vector<CssFontF
   }
   uint8_t header[2];
   if (file.read(header, sizeof(header)) != sizeof(header) || header[0] != CSS_CACHE_VERSION ||
-      header[1] > MAX_FONT_FACES) {
+      header[1] > MAX_FONT_FACES || contentKey == nullptr || file.read(contentKey, sizeof(*contentKey)) != sizeof(*contentKey)) {
     return false;
   }
   out.reserve(header[1]);
@@ -1900,6 +1919,7 @@ bool CssParser::loadFontFaces(const std::string& cachePath, std::vector<CssFontF
   }
   return true;
 }
+#endif
 
 CssParser::CacheLoadResult CssParser::loadFromCache() {
   if (cachePath.empty()) {

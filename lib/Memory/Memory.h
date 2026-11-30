@@ -8,6 +8,12 @@
 #include <utility>
 #include <vector>
 
+#if defined(CROSSPOINT_TEST)
+namespace memoryTest {
+inline thread_local bool failNextNoThrowAllocation = false;
+}
+#endif
+
 // Nothrow versions of std::make_unique. Return nullptr on allocation failure
 // instead of calling abort() (the default when exceptions are disabled on ESP32).
 //
@@ -25,12 +31,24 @@
 template <typename T, typename... Args>
   requires(!std::is_array_v<T>)
 std::unique_ptr<T> makeUniqueNoThrow(Args&&... args) {
+#if defined(CROSSPOINT_TEST)
+  if (memoryTest::failNextNoThrowAllocation) {
+    memoryTest::failNextNoThrowAllocation = false;
+    return nullptr;
+  }
+#endif
   return std::unique_ptr<T>(new (std::nothrow) T(std::forward<Args>(args)...));
 }
 
 template <typename T>
   requires std::is_unbounded_array_v<T>
 std::unique_ptr<T> makeUniqueNoThrow(size_t count) {
+#if defined(CROSSPOINT_TEST)
+  if (memoryTest::failNextNoThrowAllocation) {
+    memoryTest::failNextNoThrowAllocation = false;
+    return nullptr;
+  }
+#endif
   using Elem = std::remove_extent_t<T>;
   return std::unique_ptr<T>(new (std::nothrow) Elem[count]());
 }

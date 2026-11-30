@@ -8,9 +8,17 @@
 
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <vector>
+
+#if defined(ESP_PLATFORM)
+#include <HalMemory.h>
+#include <esp_heap_caps.h>
+#else
+#include <FontAlloc.h>
+#endif
 
 #include "Fnv1a.h"
 #include "ShapingTokens.h"
@@ -32,16 +40,14 @@ constexpr size_t kHeader = alignof(std::max_align_t) > sizeof(size_t) ? alignof(
 
 #ifdef BOARD_HAS_PSRAM
 constexpr size_t kDefaultBudget = 1024 * 1024;
-constexpr size_t kInternalReserve = 0;
+[[maybe_unused]] constexpr size_t kPsramReserve = 512 * 1024;
+[[maybe_unused]] constexpr size_t kInternalReserve = 32 * 1024;
 constexpr size_t kMaxLiveFaces = 8;
 #else
 // An Indic face's 5-80 KB of layout tables are flash-mapped (see
 // FlashBlobCache.h); when they are not, they count here. When the budget runs
 // out, appendShapedRun() drops every face and retries with just the one it
 // needs. The reserve is free heap left to the section build and page render.
-// It is counted against the total, not the largest block: shaping allocates
-// at most a few KB at a time, and a fragmented C3 heap rarely has a 20 KB
-// block to spare while reading.
 constexpr size_t kDefaultBudget = 64 * 1024;
 constexpr size_t kInternalReserve = 20 * 1024;
 constexpr size_t kMaxLiveFaces = 2;  // regular + bold without rebuilding on every style change
@@ -69,12 +75,52 @@ uint32_t transientFailures() { return gFailures + gUnavailable; }
 // `growth` is what the allocation adds to the heap in use; `block` is the
 // contiguous size it needs (they differ for realloc).
 bool admits(const size_t growth, const size_t block) {
-  if (gCurrent + growth > gBudget) return false;
-  if (kInternalReserve != 0 &&
-      (ESP.getFreeHeap() < growth + kHeader + kInternalReserve || ESP.getMaxAllocHeap() < block + kHeader)) {
-    return false;
-  }
-  return true;
+  if (gCurrent > gBudget || growth > gBudget - gCurrent || block > SIZE_MAX - kHeader) return false;
+#if defined(ESP_PLATFORM) && defined(BOARD_HAS_PSRAM)
+  const auto psram = HalMemory::getPsramHeap();
+  const auto internal = HalMemory::getInternalHeap();
+  return psram.freeBytes >= growth + kHeader + kPsramReserve && psram.largestBlockBytes >= block + kHeader &&
+         internal.freeBytes >= kHeader + kInternalReserve;
+#else
+#ifdef BOARD_HAS_PSRAM
+  constexpr size_t kHeapReserve = kPsramReserve;
+#else
+  constexpr size_t kHeapReserve = kInternalReserve;
+#endif
+  return ESP.getFreeHeap() >= growth + kHeader + kHeapReserve && ESP.getMaxAllocHeap() >= block + kHeader;
+#endif
+}
+
+void* boardMalloc(const size_t size) {
+#if defined(ESP_PLATFORM)
+#ifdef BOARD_HAS_PSRAM
+  return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+  return heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+#else
+  return fiFontMalloc(size);
+#endif
+}
+
+void* boardRealloc(void* memory, const size_t size) {
+#if defined(ESP_PLATFORM)
+#ifdef BOARD_HAS_PSRAM
+  return heap_caps_realloc(memory, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+  return heap_caps_realloc(memory, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+#else
+  return fiFontRealloc(memory, size);
+#endif
+}
+
+void boardFree(void* memory) {
+#if defined(ESP_PLATFORM)
+  heap_caps_free(memory);
+#else
+  fiFontFree(memory);
+#endif
 }
 
 void noteFailure([[maybe_unused]] const size_t size) {
@@ -86,11 +132,11 @@ void noteFailure([[maybe_unused]] const size_t size) {
 }
 
 void* budgetedMalloc(const size_t size) {
-  if (size > gBudget || !admits(size, size)) {
+  if (size > SIZE_MAX - kHeader || !admits(size, size)) {
     noteFailure(size);
     return nullptr;
   }
-  auto* base = static_cast<uint8_t*>(fiFontMalloc(size + kHeader));
+  auto* base = static_cast<uint8_t*>(boardMalloc(size + kHeader));
   if (base == nullptr) {
     noteFailure(size);
     return nullptr;
@@ -110,7 +156,7 @@ size_t blockSize(void* ptr) {
 void budgetedFree(void* ptr) {
   if (ptr == nullptr) return;
   gCurrent -= blockSize(ptr);
-  fiFontFree(static_cast<uint8_t*>(ptr) - kHeader);
+  boardFree(static_cast<uint8_t*>(ptr) - kHeader);
 }
 
 void* budgetedRealloc(void* ptr, const size_t size) {
@@ -120,11 +166,15 @@ void* budgetedRealloc(void* ptr, const size_t size) {
     return nullptr;
   }
   const size_t old = blockSize(ptr);
-  if (size > old && (size > gBudget || !admits(size - old, size))) {
-    noteFailure(size);
-    return nullptr;
+  if (size > old) {
+    const size_t growth = size - old;
+    if (size > SIZE_MAX - kHeader || !admits(growth, size)) {
+      noteFailure(size);
+      return nullptr;
+    }
+    if (gCurrent + growth > gPeak) gPeak = gCurrent + growth;
   }
-  auto* base = static_cast<uint8_t*>(fiFontRealloc(static_cast<uint8_t*>(ptr) - kHeader, size + kHeader));
+  auto* base = static_cast<uint8_t*>(boardRealloc(static_cast<uint8_t*>(ptr) - kHeader, size + kHeader));
   if (base == nullptr) {
     noteFailure(size);
     return nullptr;
@@ -331,10 +381,6 @@ void appendToken(const uint32_t cp, std::string& out) { utf8AppendCodepoint(cp, 
 constexpr uint16_t kRetryAfterFailure = 64;
 constexpr uint32_t kRetryAfterMs = 1000;
 
-// A shaping plan (the font's lookup list for one script, a few KB) is only
-// built when the shaping reserve remains free around it.
-constexpr size_t kPlanReserve = kInternalReserve;
-
 // The tables shaping reads, in ot::FaceTables order.
 constexpr const uint32_t* kShapingTables = ot::FaceTables::TAGS;
 constexpr size_t kTableCount = ot::FaceTables::COUNT;
@@ -343,9 +389,7 @@ constexpr size_t kRequiredTables = ot::FaceTables::CMAP + 1;  // head..cmap; the
 // Glyph string and codepoints of the run being shaped, shared by every
 // shaper (shaping holds the lock) and kept between runs.
 ot::Buffer* gBuffer = nullptr;
-std::vector<uint32_t>* gCodepoints = nullptr;
-
-size_t gPlanBytes = 0;
+ot::Vector<uint32_t>* gCodepoints = nullptr;
 
 ComplexShaper* gShapers = nullptr;
 
@@ -380,8 +424,8 @@ SharedFace* findFace(const uint32_t key) {
 void freePlans(SharedFace* shared) {
   for (ot::Plan*& plan : shared->plans) {
     if (plan == nullptr) continue;
-    gPlanBytes -= plan->memoryBytes();
-    delete plan;
+    plan->~Plan();
+    budgetedFree(plan);
     plan = nullptr;
   }
 }
@@ -499,34 +543,27 @@ SharedFace* buildBlobFace(const ComplexShaper::BlobLoader loader, void* ctx, con
   return shared;
 }
 
-// The face's plan for `script` in the document language, made on first use.
-// ot::HeapCheck for the plan, its computed lookup filters and the glyph
-// buffer: they must leave the plan reserve free, and fit a free block.
+// Plans, their lookup filters and the glyph buffer all reserve through the
+// same board-aware allocator and leave the board's heap headroom intact.
 bool filtersFit(const size_t bytes) {
-  return kPlanReserve == 0 ||
-         (ESP.getFreeHeap() >= bytes + kPlanReserve + bytes / 4 && ESP.getMaxAllocHeap() >= bytes + bytes / 4);
+  if (bytes == 0 || admits(bytes, bytes)) return true;
+  gFailures++;
+  return false;
 }
 
 const ot::Plan* planFor(SharedFace* shared, const indic::ScriptInfo& script) {
   ot::Plan*& plan = shared->plans[indic::indexOf(script)];
   if (plan != nullptr) return plan;
-  ot::setHeapCheck(filtersFit);
-  if (kPlanReserve != 0 && ESP.getFreeHeap() < kPlanReserve) {
-    gFailures++;
-    return nullptr;
-  }
-  plan = new (std::nothrow) ot::Plan();
-  if (plan == nullptr) {
-    gFailures++;
-    return nullptr;
-  }
+  void* memory = budgetedMalloc(sizeof(ot::Plan));
+  if (memory == nullptr) return nullptr;
+  plan = new (memory) ot::Plan();
   if (!shared->makePlan(*plan, shared->face, static_cast<ot::Script>(indic::indexOf(script)), gLanguageTags)) {
-    delete plan;
+    plan->~Plan();
+    budgetedFree(plan);
     plan = nullptr;
     gFailures++;
     return nullptr;
   }
-  gPlanBytes += plan->memoryBytes();
   return plan;
 }
 
@@ -535,8 +572,15 @@ void releasePlansEverywhere() {
 }
 
 void releaseBuffer() {
-  delete gBuffer;
-  delete gCodepoints;
+  if (gBuffer != nullptr) {
+    gBuffer->~Buffer();
+    budgetedFree(gBuffer);
+  }
+  if (gCodepoints != nullptr) {
+    using CodepointVector = ot::Vector<uint32_t>;
+    gCodepoints->~CodepointVector();
+    budgetedFree(gCodepoints);
+  }
   gBuffer = nullptr;
   gCodepoints = nullptr;
 }
@@ -545,6 +589,8 @@ void releaseBuffer() {
 
 ComplexShaper::ComplexShaper() {
   std::lock_guard<std::recursive_mutex> lock(shaperMutex());
+  ot::setAllocator(&budgetedMalloc, &budgetedFree);
+  ot::setHeapCheck(&filtersFit);
   next_ = gShapers;
   if (gShapers != nullptr) gShapers->prev_ = this;
   gShapers = this;
@@ -694,17 +740,29 @@ bool ComplexShaper::appendShapedRun(const char* run, const size_t length, const 
   const ot::Plan* plan = planFor(face_, script);
   if (plan == nullptr) return false;
   if (gBuffer == nullptr) {
-    gBuffer = new (std::nothrow) ot::Buffer();
-    gCodepoints = new (std::nothrow) std::vector<uint32_t>();
-    if (gBuffer == nullptr || gCodepoints == nullptr) {
+    void* bufferMemory = budgetedMalloc(sizeof(ot::Buffer));
+    void* codepointMemory = budgetedMalloc(sizeof(ot::Vector<uint32_t>));
+    if (bufferMemory == nullptr || codepointMemory == nullptr) {
+      if (bufferMemory != nullptr) budgetedFree(bufferMemory);
+      if (codepointMemory != nullptr) budgetedFree(codepointMemory);
+      return false;
+    }
+    gBuffer = new (bufferMemory) ot::Buffer();
+    gCodepoints = new (codepointMemory) ot::Vector<uint32_t>();
+    constexpr size_t kInitialCodepoints = 256;
+    if (!ot::heapAvailable(kInitialCodepoints * sizeof(uint32_t)) || !gCodepoints->reserve(kInitialCodepoints)) {
       releaseBuffer();
-      gFailures++;
       return false;
     }
   }
-  std::vector<uint32_t>& codepoints = *gCodepoints;
+  ot::Vector<uint32_t>& codepoints = *gCodepoints;
   codepoints.clear();
-  codepoints.reserve(length);
+  if (codepoints.capacity() < length) {
+    if (length > SIZE_MAX / sizeof(uint32_t) || !ot::heapAvailable(length * sizeof(uint32_t)) ||
+        !codepoints.reserve(length)) {
+      return false;
+    }
+  }
   const auto* p = reinterpret_cast<const unsigned char*>(run);
   const auto* end = p + length;
   while (p < end) codepoints.push_back(utf8NextCodepoint(&p));
@@ -874,8 +932,8 @@ void ComplexShaper::deallocate(void* ptr) {
 
 ComplexShaper::MemoryStats ComplexShaper::memoryStats() {
   std::lock_guard<std::recursive_mutex> lock(shaperMutex());
-  return MemoryStats{gCurrent + gPlanBytes,
-                     gPeak + gPlanBytes,
+  return MemoryStats{gCurrent,
+                     gPeak,
                      gBudget,
                      gFailures,
                      gShapedRuns,
@@ -899,13 +957,13 @@ void ComplexShaper::releaseCache() {
 
 size_t ComplexShaper::releaseAll() {
   std::lock_guard<std::recursive_mutex> lock(shaperMutex());
-  const size_t before = gCurrent + gPlanBytes;
+  const size_t before = gCurrent;
   releaseEveryFaceLocked();
   releaseCache();
   releaseBuffer();
   // The layout memo stays until its scope ends: dropping it would let the
   // scope's second pass shape differently from its first.
-  return before - (gCurrent + gPlanBytes);
+  return before - gCurrent;
 }
 
 void ComplexShaper::setDocumentLanguage(const char* bcp47) {

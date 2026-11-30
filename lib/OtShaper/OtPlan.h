@@ -106,8 +106,8 @@ class Plan {
   ShaperKind shaper = ShaperKind::Default;
   uint32_t chosenScript = 0;  // the GSUB script tag the plan follows
   uint32_t globalMask = 0;
-  std::vector<PlannedLookup> lookups[2];
-  std::vector<Stage> stages[2];
+  Vector<PlannedLookup> lookups[2];
+  Vector<Stage> stages[2];
   bool applyGpos = false;
   bool fallbackGlyphClasses = false;  // no GDEF classes: guess them from Unicode
   bool zeroMarks = false;             // shaper zeroes mark advances
@@ -153,9 +153,9 @@ class Plan {
   // Lookup filters: the font's CPac records, or computed here (per planned
   // lookup its digest and where its subtable digests start).
   const FilterRecords* fontFilters_[2] = {nullptr, nullptr};
-  std::vector<uint8_t> lookupDigests_[2];
-  std::vector<uint32_t> subtableStarts_[2];
-  std::vector<uint8_t> subtableDigests_[2];
+  Vector<uint8_t> lookupDigests_[2];
+  Vector<uint32_t> subtableStarts_[2];
+  Vector<uint8_t> subtableDigests_[2];
 };
 
 // The script and language system a plan follows in one layout table

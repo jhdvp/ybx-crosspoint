@@ -2,6 +2,7 @@
 #include <Epub/Page.h>
 #include <Epub/converters/ImageDimsProbe.h>
 #include <GfxRenderer.h>
+#include <Memory.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -1715,6 +1716,18 @@ TEST_F(PublisherBodyFontTest, LongChapterRewindsBeforeLayingOutTheFirstPage) {
   EXPECT_EQ(parser.bodyFontFamily, CssParser::hashFontFamily("EBGaramond"));
   EXPECT_EQ(fontFor("First"), 0);
   EXPECT_EQ(fontFor("Lastaccent"), 902100);
+}
+
+TEST_F(PublisherBodyFontTest, ProbeAllocationFailureFallsBackToReaderFont) {
+  std::ofstream output(filepath);
+  output << "<html><body><h1>Heading</h1><p class='indent'>Body</p></body></html>";
+  output.close();
+  parser.setPublisherFonts(PublisherFonts::Accents);
+  memoryTest::failNextNoThrowAllocation = true;
+  ASSERT_TRUE(parser.parseAndBuildPages());
+  EXPECT_TRUE(parser.bodyFontDetected);
+  EXPECT_EQ(fontFor("Body"), 0);
+  EXPECT_EQ(fontFor("Heading"), 0);
 }
 
 TEST_F(ChapterBlockDecorationTest, UnloadableVariantFallsBackToSectionFont) {

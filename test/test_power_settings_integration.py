@@ -13,6 +13,8 @@ default_method = "  static uint8_t defaultDoublePwrBtn()" + header.split(
 duration_method = "  uint16_t getPowerButtonDuration() const" + header.split(
     "uint16_t getPowerButtonDuration() const", 1)[1].split("\n  }", 1)[0] + "\n  }"
 double_init = header.split("uint8_t doublePwrBtn = ", 1)[1].split(";", 1)[0]
+publisher_fonts_init = header.split("uint8_t publisherFonts = ", 1)[1].split(";", 1)[0]
+assert publisher_fonts_init == "0", "publisher fonts must remain opt-in"
 double_logic = source[source.index("  const uint8_t legacyDoublePwrBtn"):
                       source.index("  if (BoardConfig::hasHomeKey()",
                                    source.index("  const uint8_t legacyDoublePwrBtn"))]

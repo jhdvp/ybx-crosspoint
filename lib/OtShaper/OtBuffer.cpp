@@ -2,13 +2,31 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace ot {
 
 namespace {
 HeapCheck gHeapCheck = nullptr;
+AllocateMemory gAllocate = nullptr;
+DeallocateMemory gDeallocate = nullptr;
 constexpr unsigned DIGEST_SHIFTS[3] = {4, 0, 6};  // hb_set_digest_shifts
 }  // namespace
+
+void setAllocator(const AllocateMemory allocate, const DeallocateMemory deallocate) {
+  gAllocate = allocate;
+  gDeallocate = deallocate;
+}
+
+void* allocateMemory(const size_t bytes) { return gAllocate ? gAllocate(bytes) : std::malloc(bytes); }
+
+void deallocateMemory(void* memory) {
+  if (gDeallocate) {
+    gDeallocate(memory);
+  } else {
+    std::free(memory);
+  }
+}
 
 void setHeapCheck(const HeapCheck check) { gHeapCheck = check; }
 bool heapAvailable(const size_t bytes) { return gHeapCheck == nullptr || gHeapCheck(bytes); }
@@ -74,11 +92,8 @@ bool Buffer::prepare(const unsigned maxGlyphs) {
   const size_t bytes =
       static_cast<size_t>(maxGlyphs) * (2 * sizeof(GlyphInfo) + sizeof(GlyphPosition) + sizeof(uint16_t));
   if (!heapAvailable(bytes)) return false;
-  info.reserve(maxGlyphs);
-  scratch.reserve(maxGlyphs);
-  pos.reserve(maxGlyphs);
-  indices.reserve(maxGlyphs);
-  return true;
+  return info.reserve(maxGlyphs) && scratch.reserve(maxGlyphs) && pos.reserve(maxGlyphs) &&
+         indices.reserve(maxGlyphs);
 }
 
 uint8_t Buffer::allocateLigId() {

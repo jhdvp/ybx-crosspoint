@@ -2990,21 +2990,27 @@ bool ChapterHtmlSlimParser::detectBodyFont() {
   // The bounded ancestor/usage tables exceed the task's small stack budget.
   auto probe = makeUniqueNoThrow<BodyFontProbe>(*cssParser);
   if (!probe) {
-    LOG_ERR("EHP", "OOM: body font probe");
-    return false;
+    LOG_ERR("EHP", "OOM: body font probe; publisher fonts disabled for this parse");
+    publisherFonts = PublisherFonts::Off;
+    bodyFontFamily = 0;
+    bodyFontDetected = true;
+    return true;
   }
   probe->attach(xmlParser_);
+  bool scanFailed = false;
   size_t consumed = 0;
   while (parseFile_.available() > 0 && consumed < BODY_FONT_SCAN_BYTES) {
     void* const buffer = XML_GetBuffer(xmlParser_, PARSE_BUFFER_SIZE);
     if (!buffer) {
       LOG_ERR("EHP", "OOM: body font scan buffer");
-      return false;
+      scanFailed = true;
+      break;
     }
     const size_t length = parseFile_.read(buffer, PARSE_BUFFER_SIZE);
     if (length == 0) {
       LOG_ERR("EHP", "Body font scan read failed");
-      return false;
+      scanFailed = true;
+      break;
     }
     consumed += length;
     if (XML_ParseBuffer(xmlParser_, static_cast<int>(length), parseFile_.available() == 0) == XML_STATUS_ERROR) {
@@ -3013,13 +3019,27 @@ bool ChapterHtmlSlimParser::detectBodyFont() {
     }
     delay(1);
   }
-  bodyFontFamily = probe->family();
-  LOG_DBG("EHP", "Body font %08x from %u bytes (probe %u bytes)", static_cast<unsigned>(bodyFontFamily),
-          static_cast<unsigned>(consumed), static_cast<unsigned>(sizeof(BodyFontProbe)));
-  if (!XML_ParserReset(xmlParser_, nullptr) || !parseFile_.seek(0)) {
+  XML_ParserFree(xmlParser_);
+  xmlParser_ = XML_ParserCreate(nullptr);
+  if (xmlParser_ == nullptr) {
+    LOG_ERR("EHP", "Couldn't recreate parser after body font scan");
+    return false;
+  }
+  parseFile_.close();
+  if (!Storage.openFileForRead("EHP", filepath, parseFile_)) {
     LOG_ERR("EHP", "Failed to rewind after body font scan");
     return false;
   }
+  if (scanFailed) {
+    LOG_ERR("EHP", "Body font scan failed; publisher fonts disabled for this parse");
+    publisherFonts = PublisherFonts::Off;
+    bodyFontFamily = 0;
+    bodyFontDetected = true;
+    return true;
+  }
+  bodyFontFamily = probe->family();
+  LOG_DBG("EHP", "Body font %08x from %u bytes (probe %u bytes)", static_cast<unsigned>(bodyFontFamily),
+          static_cast<unsigned>(consumed), static_cast<unsigned>(sizeof(BodyFontProbe)));
   bodyFontDetected = true;
   return true;
 }
@@ -3056,12 +3076,6 @@ bool ChapterHtmlSlimParser::beginParse() {
   }
   tableLineVisibleOffsets.clear();
 
-  auto paragraphAlignmentBlockStyle = BlockStyle();
-  paragraphAlignmentBlockStyle.textAlignDefined = true;
-  const auto align = rootBlockStyle.alignment;
-  paragraphAlignmentBlockStyle.alignment = align;
-  startNewTextBlock(paragraphAlignmentBlockStyle);
-
   xmlParser_ = XML_ParserCreate(nullptr);
   if (!xmlParser_) {
     LOG_ERR("EHP", "Couldn't allocate memory for parser");
@@ -3083,6 +3097,12 @@ bool ChapterHtmlSlimParser::beginParse() {
     abortParse();
     return false;
   }
+
+  auto paragraphAlignmentBlockStyle = BlockStyle();
+  paragraphAlignmentBlockStyle.textAlignDefined = true;
+  const auto align = rootBlockStyle.alignment;
+  paragraphAlignmentBlockStyle.alignment = align;
+  startNewTextBlock(paragraphAlignmentBlockStyle);
 
   // Handle HTML entities (like &nbsp;) that aren't in XML spec or DTD.
   XML_SetDefaultHandlerExpand(xmlParser_, defaultHandlerExpand);

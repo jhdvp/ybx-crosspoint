@@ -101,7 +101,7 @@ TEST(OtShaperFilters, ConverterFiltersMatchWhatTheShaperComputes) {
         const ot::Digest computed = ot::lookupDigest(face, t, i);
         const ot::Digest stored = ot::readDigest(r->lookupDigests + ot::DIGEST_BYTES * i);
         EXPECT_EQ(0, std::memcmp(computed.masks, stored.masks, sizeof(computed.masks))) << fx.file << " lookup " << i;
-        std::vector<uint8_t> subtables;
+        ot::Vector<uint8_t> subtables;
         ot::appendSubtableDigests(face, t, i, subtables);
         EXPECT_EQ(r->firstSubtable(i), subtable);
         EXPECT_EQ(0, std::memcmp(subtables.data(), r->subtableDigests + ot::DIGEST_BYTES * subtable, subtables.size()));
@@ -111,8 +111,8 @@ TEST(OtShaperFilters, ConverterFiltersMatchWhatTheShaperComputes) {
   }
 }
 
-// Allows the plan's lookup lists (one reservation each for GSUB and GPOS)
-// and refuses the lookup filters Plan::build() computes after them.
+// Allows feature collection plus the plan's GSUB/GPOS lookup lists, then
+// refuses the lookup filters Plan::build() computes after them.
 int gPlanReservationsLeft = 0;
 bool refuseFilterHeap(size_t) { return gPlanReservationsLeft-- > 0; }
 
@@ -125,7 +125,7 @@ TEST(OtShaperFilters, ShapingIsTheSameWithStoredComputedOrNoFilters) {
     ot::Plan withStored, withComputed, without;
     ASSERT_TRUE(withStored.build(stored, fx.script, ot::languageTagsFor("")));
     ASSERT_TRUE(withComputed.build(computed, fx.script, ot::languageTagsFor("")));
-    gPlanReservationsLeft = 2;
+    gPlanReservationsLeft = 4;
     ot::setHeapCheck(refuseFilterHeap);
     const bool builtWithout = without.build(computed, fx.script, ot::languageTagsFor(""));
     ot::setHeapCheck(nullptr);
