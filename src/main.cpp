@@ -148,6 +148,9 @@ enum class BootResume : uint8_t {
 // device back up against the user's sleep gesture. Cleared only if sleep
 // preparation fails before the non-returning startDeepSleep() call.
 static bool deepSleepInProgress = false;
+// An aborted sleep is level-triggered: the inactivity clock stays expired, so
+// without this the next loop would re-render the sleep screen and rewrite SD.
+static unsigned long sleepRetryBlockedUntil = 0;
 #if !FREEINK_DEVICE_EEGO_A4
 static unsigned long lastInputTime = 0;
 #endif
@@ -641,6 +644,10 @@ void enterDeepSleep(bool fromTimeout = false) {
   if (!prepareStorageForSleep()) {
     deepSleepInProgress = false;
     if (bluetoothStopped) bleturner::begin(pageturner::host, SETTINGS.ble);
+    sleepRetryBlockedUntil = millis() + 60000;
+    // Awake on the sleep screen, so park the panel the way an idle screen does.
+    RenderLock idleLock(RenderLock::Mode::Try);
+    if (idleLock.ownsLock()) display.controllerIdle();
     return;
   }
   halTiltSensor.deepSleep();
@@ -1190,7 +1197,7 @@ void loop() {
       CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE;
 
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
-  if (sleepTimeoutMs > 0 && millis() - lastActivityTime >= sleepTimeoutMs) {
+  if (sleepTimeoutMs > 0 && millis() >= sleepRetryBlockedUntil && millis() - lastActivityTime >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
     enterDeepSleep(true);
     // This should never be hit as `enterDeepSleep` calls esp_deep_sleep_start

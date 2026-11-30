@@ -722,6 +722,16 @@ if (parsedSize != fileSize) {
 }
 ```
 
+`contentKey` identifies the book contents a section cache was built from, so a
+cache survives an SD timestamp change but is refused after the book is
+replaced. TXT and Markdown books keep their cache under `section` and their
+invalidation under `Txt::validateCache()`, so they ship no `@font-face` cache
+keyed by content identity. Those formats still write a fixed non-zero key
+(`kSourceManagedContentKey`) to mark identity as known, and their section and
+`layout.dat` files follow the book's own invalidation. A zero key always means
+identity is unreadable: the reader refuses to reuse or build an identity-keyed
+cache and keeps the existing files, because the next open may read the identity.
+
 ## Bookmark JSON (`/.crosspoint/bookmarks/<flattened-book-path>.json`)
 
 The top-level `bookmarks` array stores each bookmark's `xpath`, `percentage`,

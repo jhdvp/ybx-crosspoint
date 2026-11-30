@@ -1901,16 +1901,24 @@ bool CssParser::saveFontFaces(const uint32_t contentKey) const {
   return true;
 }
 
+bool CssParser::fontFacesCacheKey(const std::string& cachePath, uint32_t& contentKey) {
+  HalFile file;
+  if (!Storage.openFileForRead("CSS", cachePath + fontFacesCache, file)) return false;
+  uint8_t header[2];
+  const bool ok = file.read(header, sizeof(header)) == sizeof(header) && header[0] == CSS_CACHE_VERSION &&
+                  header[1] <= MAX_FONT_FACES && file.read(&contentKey, sizeof(contentKey)) == sizeof(contentKey);
+  file.close();
+  return ok;
+}
+
 bool CssParser::loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out, uint32_t* contentKey) {
   out.clear();
   HalFile file;
-  if (!Storage.exists((cachePath + fontFacesCache).c_str()) ||
-      !Storage.openFileForRead("CSS", cachePath + fontFacesCache, file)) {
-    return false;
-  }
+  if (contentKey == nullptr || !Storage.openFileForRead("CSS", cachePath + fontFacesCache, file)) return false;
   uint8_t header[2];
   if (file.read(header, sizeof(header)) != sizeof(header) || header[0] != CSS_CACHE_VERSION ||
-      header[1] > MAX_FONT_FACES || contentKey == nullptr || file.read(contentKey, sizeof(*contentKey)) != sizeof(*contentKey)) {
+      header[1] > MAX_FONT_FACES || file.read(contentKey, sizeof(*contentKey)) != sizeof(*contentKey)) {
+    file.close();
     return false;
   }
   out.reserve(header[1]);

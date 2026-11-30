@@ -21,6 +21,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Epub/ReaderRenderSpec.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -34,6 +35,11 @@ bool Epub::computeContentKey() {
   contentKey_ = 0;
   contentKeyValid_ = false;
 #if CROSSPOINT_VECTOR_FONTS
+  if (Txt::isTxtOrMd(filepath)) {
+    contentKey_ = kSourceManagedContentKey;
+    contentKeyValid_ = true;
+    return true;
+  }
   contentKeyValid_ = ZipFile(filepath).computeContentKey(contentKey_);
   if (!contentKeyValid_) contentKey_ = 0;
 #endif
@@ -50,9 +56,8 @@ uint32_t Epub::refreshContentKey() {
 bool Epub::fontFaceCacheMatches() const {
 #if CROSSPOINT_VECTOR_FONTS
   if (!contentKeyValid_ || contentKey_ == 0) return false;
-  std::vector<CssFontFace> faces;
   uint32_t cachedContentKey = 0;
-  return CssParser::loadFontFaces(cachePath, faces, &cachedContentKey) && cachedContentKey == contentKey_;
+  return CssParser::fontFacesCacheKey(cachePath, cachedContentKey) && cachedContentKey == contentKey_;
 #else
   return true;
 #endif
@@ -508,7 +513,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
   if (!openProtection()) return false;
 
 #if CROSSPOINT_VECTOR_FONTS
-  if (!Txt::isTxtOrMd(filepath)) computeContentKey();
+  computeContentKey();
 #endif
 
   // Initialize spine/TOC cache

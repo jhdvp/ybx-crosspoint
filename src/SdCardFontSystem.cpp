@@ -241,6 +241,7 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const EpdFontFamily& small, 
 void SdCardFontSystem::refreshIfDirty() {
   if (!registryDirty_.exchange(false, std::memory_order_acquire)) return;
 #if CROSSPOINT_VECTOR_FONTS
+  savedFamilyRetried_ = false;
   SdCardFontRegistry::SavedFamilies saved{SETTINGS.sdFontFamilyName, SETTINGS.uiFontFamilyName, true};
   registry_.discover(&saved);
 #else
@@ -261,6 +262,7 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
   if (registryWasDirty) {
     LOG_DBG("SDFS", "Registry dirty — re-discovering fonts");
 #if CROSSPOINT_VECTOR_FONTS
+    savedFamilyRetried_ = false;
     registry_.discover(&saved);
 #else
     registry_.discover();
@@ -272,8 +274,12 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
     LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", wantedFamily);
     return;
   }
-  if (!registryWasDirty && wantedFamily[0] != '\0' && registry_.findFamily(wantedFamily) == nullptr) {
+  // One retained retry per discovery cycle: a family that is really gone must
+  // not cost a full card scan on every reader entry.
+  if (!registryWasDirty && wantedFamily[0] != '\0' && registry_.findFamily(wantedFamily) == nullptr &&
+      !savedFamilyRetried_) {
     LOG_DBG("SDFS", "Saved SD font family missing; retrying discovery with retention");
+    savedFamilyRetried_ = true;
     registry_.discover(&saved);
     if (saved.readerUnavailable) {
       LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", wantedFamily);

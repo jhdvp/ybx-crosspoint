@@ -29,8 +29,13 @@ struct ReaderRenderSpec {
   uint8_t imageRendering = 0;
   bool focusReadingEnabled = false;
   PublisherFonts publisherFonts = PublisherFonts::Off;
+  // EPUB content identity, or kSourceManagedContentKey. Zero means identity unknown.
   uint32_t contentKey = 0;
 };
+
+// TXT/MD books ship no @font-face, so nothing keyed by content identity is
+// cached for them; Txt::validateCache() owns their invalidation instead.
+inline constexpr uint32_t kSourceManagedContentKey = 0xFFFFFFFFu;
 
 // Stable signature for clipping anchors. Page-local word ordinals are valid
 // only for the exact layout that produced them.

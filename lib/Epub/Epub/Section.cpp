@@ -197,8 +197,8 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
   }
 #if CROSSPOINT_VECTOR_FONTS
   if (spec.contentKey == 0) {
+    // Keep the cache: identity may be available on a later open.
     file.close();
-    clearCache();
     return false;
   }
 #endif

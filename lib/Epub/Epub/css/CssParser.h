@@ -106,6 +106,9 @@ class CssParser {
 
   /** Read the faces saveFontFaces() wrote for the book cached at cachePath. */
   static bool loadFontFaces(const std::string& cachePath, std::vector<CssFontFace>& out, uint32_t* contentKey);
+
+  /** Read only the content key saveFontFaces() wrote, without parsing the faces. */
+  static bool fontFacesCacheKey(const std::string& cachePath, uint32_t& contentKey);
 #endif
 
   /**

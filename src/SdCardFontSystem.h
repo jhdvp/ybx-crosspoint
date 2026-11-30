@@ -148,6 +148,7 @@ class SdCardFontSystem {
 
 #if CROSSPOINT_VECTOR_FONTS
   std::atomic<bool> uiTtfFailed_{false};
+  bool savedFamilyRetried_ = false;
 
   // One style source file. SMALL files are read fully into `bytes` (resident,
   // PSRAM when present); LARGE files stream from `file` (kept open) so a multi-MB
