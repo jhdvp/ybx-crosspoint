@@ -11,6 +11,9 @@
 
 #if defined(ESP_PLATFORM)
 #include <Arduino.h>
+#if defined(BOARD_HAS_PSRAM)
+#include <HalMemory.h>
+#endif
 #endif
 
 #if defined(CROSSPOINT_TEST)
@@ -24,11 +27,24 @@ inline bool hasContiguousHeap(const size_t bytes) {
 #if defined(CROSSPOINT_TEST)
   return bytes <= memoryTest::maxContiguousBytes;
 #elif defined(ESP_PLATFORM)
+#if defined(BOARD_HAS_PSRAM)
+  // SDK malloc keeps small blocks internal and may serve larger blocks from PSRAM.
+  if (bytes <= 4096) return ESP.getMaxAllocHeap() >= bytes;
+  return HalMemory::getPsramHeap().largestBlockBytes >= bytes || ESP.getMaxAllocHeap() >= bytes;
+#else
   return ESP.getMaxAllocHeap() >= bytes;
+#endif
 #else
   (void)bytes;
   return true;
 #endif
+}
+
+inline size_t stringReserveBytes(const size_t capacity, const size_t requested) {
+  constexpr size_t max = std::numeric_limits<size_t>::max();
+  if (requested >= max) return max;
+  const size_t doubled = capacity > (max - 1) / 2 ? max : capacity * 2;
+  return (requested > doubled ? requested : doubled) + 1;
 }
 
 // Nothrow versions of std::make_unique. Return nullptr on allocation failure

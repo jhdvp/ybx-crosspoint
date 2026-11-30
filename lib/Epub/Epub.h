@@ -58,6 +58,7 @@ class Epub {
   bool parseTocNavFile() const;
   void discoverCssFilesFromZip();
   bool computeContentKey();
+  bool fontFaceCacheMatches() const;
   CssParser::ParseResult parseCssFiles(CssParser::CacheStatus existingCacheStatus) const;
 
  public:

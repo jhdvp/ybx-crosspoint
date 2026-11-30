@@ -145,8 +145,8 @@ enum class BootResume : uint8_t {
 // the current activity. WiFi activities call silentRestart() in onExit() to
 // clear heap fragmentation on the way out, but deep sleep is a full chip reset
 // on wake and already clears the heap, so rebooting here would just power the
-// device back up against the user's sleep gesture. Never cleared:
-// startDeepSleep() does not return, so a set latch only ends at the wakeup reset.
+// device back up against the user's sleep gesture. Cleared only if sleep
+// preparation fails before the non-returning startDeepSleep() call.
 static bool deepSleepInProgress = false;
 #if !FREEINK_DEVICE_EEGO_A4
 static unsigned long lastInputTime = 0;
@@ -638,9 +638,13 @@ void enterDeepSleep(bool fromTimeout = false) {
   const bool wakeOnHeldButton = false;
 #endif
 
+  if (!prepareStorageForSleep()) {
+    deepSleepInProgress = false;
+    if (bluetoothStopped) bleturner::begin(pageturner::host, SETTINGS.ble);
+    return;
+  }
   halTiltSensor.deepSleep();
   display.deepSleep();
-  if (!prepareStorageForSleep()) return;
   LOG_DBG("MAIN", "Entering deep sleep");
 
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);

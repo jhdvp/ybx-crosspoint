@@ -226,7 +226,9 @@ bool indicReorderForDisplay(const char* text, std::string& out) {
   if (text == nullptr || !indic::containsIndic(text)) return false;
 
   const size_t worstCaseBytes = strlen(text) + 8;
-  if (out.capacity() < worstCaseBytes && !hasContiguousHeap(worstCaseBytes + 1)) return false;
+  if (out.capacity() < worstCaseBytes && !hasContiguousHeap(stringReserveBytes(out.capacity(), worstCaseBytes))) {
+    return false;
+  }
   out.clear();
   out.reserve(worstCaseBytes);
   bool changed = false;

@@ -238,14 +238,25 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const EpdFontFamily& small, 
   LOG_DBG("SDFS", "SD font system ready (%d families discovered)", registry_.getFamilyCount());
 }
 
+void SdCardFontSystem::refreshIfDirty() {
+  if (!registryDirty_.exchange(false, std::memory_order_acquire)) return;
+#if CROSSPOINT_VECTOR_FONTS
+  SdCardFontRegistry::SavedFamilies saved{SETTINGS.sdFontFamilyName, SETTINGS.uiFontFamilyName, true};
+  registry_.discover(&saved);
+#else
+  registry_.discover();
+#endif
+}
+
 void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
   // If the web server (or another task) installed/deleted fonts, re-discover.
   // Track whether we just re-discovered so we can force a reload below even
   // when the wanted family/size still maps to the same point size — the file
   // contents on disk may have changed (e.g. user re-uploaded a new build).
   const bool registryWasDirty = registryDirty_.exchange(false, std::memory_order_acquire);
+  const char* wantedFamily = SETTINGS.sdFontFamilyName;
 #if CROSSPOINT_VECTOR_FONTS
-  SdCardFontRegistry::SavedFamilies saved{SETTINGS.sdFontFamilyName, SETTINGS.uiFontFamilyName, true};
+  SdCardFontRegistry::SavedFamilies saved{wantedFamily, SETTINGS.uiFontFamilyName, true};
 #endif
   if (registryWasDirty) {
     LOG_DBG("SDFS", "Registry dirty — re-discovering fonts");
@@ -258,12 +269,18 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
 
 #if CROSSPOINT_VECTOR_FONTS
   if (registryWasDirty && saved.readerUnavailable) {
-    LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", SETTINGS.sdFontFamilyName);
+    LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", wantedFamily);
     return;
   }
+  if (!registryWasDirty && wantedFamily[0] != '\0' && registry_.findFamily(wantedFamily) == nullptr) {
+    LOG_DBG("SDFS", "Saved SD font family missing; retrying discovery with retention");
+    registry_.discover(&saved);
+    if (saved.readerUnavailable) {
+      LOG_DBG("SDFS", "SD font family temporarily unavailable: %s (preserving)", wantedFamily);
+      return;
+    }
+  }
 #endif
-
-  const char* wantedFamily = SETTINGS.sdFontFamilyName;
 
 #if CROSSPOINT_VECTOR_FONTS
   // Vector (.ttf/.otf) family selected: route through the FreeInkFont path and

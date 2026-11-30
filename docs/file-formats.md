@@ -102,8 +102,8 @@ measured for different embedded-font bytes.
 The header gains a `publisherFonts` byte after `wordSpacingPercent` (0 off, 1 ignore
 body font, 2 all). Publisher Fonts is off by default and is exposed only on PSRAM
 boards. Words and blocks whose CSS `font-family` names an `@font-face` font embedded
-in the book are laid out in that font; their font ids come from the family and point
-size, so cached pages reload them by id.
+in the book are laid out in that font; their font ids come from the family, point
+size, and EPUB content key, so cached pages reload the matching font bytes by id.
 
 Ignore Body Font keeps the reader font for the main body family. When no embedded
 font is declared on `html` or `body`, a bounded scan of ordinary paragraph text
@@ -724,9 +724,10 @@ if (parsedSize != fileSize) {
 
 ## Bookmark JSON (`/.crosspoint/bookmarks/<flattened-book-path>.json`)
 
-Each bookmark stores `xpath`, `percentage`, `summary`, computed spine/page
-fields (`si`, `pc`, `pp`), optional visible-text offset (`vo`), optional `name`,
-and `sy: true` after a successful sync. The document may also contain:
+The top-level `bookmarks` array stores each bookmark's `xpath`, `percentage`,
+`summary`, computed spine/page fields (`si`, `pc`, `pp`), optional visible-text
+offset (`vo`), optional `name`, and `sy: true` after a successful sync. The
+document may also contain:
 
 - `acct`: account identity that owns the current deletion list.
 - `del`: hexadecimal sync IDs deleted from that account.
@@ -743,7 +744,8 @@ seconds), `tz` (UTC offset minutes), `from`/`to` (whole-book basis points),
 `path`, and `title`. Path and title stay local and are not uploaded.
 
 `/.crosspoint/reading_sessions_sync.json` stores the acknowledged `account` and
-byte `offset` into that log. A shrunken or replaced log resets the offset.
+byte `offset` into that log. The offset resets when it exceeds the current log
+size; the server ignores duplicate session ids after other replacements.
 
 ## CLX1 — library index (`.crosspoint/library.idx`)
 

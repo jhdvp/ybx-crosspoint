@@ -887,7 +887,9 @@ bool ComplexShaper::shapeRuns(const char* utf8, std::string& out) {
   constexpr size_t kFixedTokenBytes = 16 * 3 * 4;
   if (inputBytes > (SIZE_MAX - kFixedTokenBytes) / kBytesPerInputByte) return false;
   const size_t worstCaseBytes = inputBytes * kBytesPerInputByte + kFixedTokenBytes;
-  if (out.capacity() < worstCaseBytes && !hasContiguousHeap(worstCaseBytes + 1)) return false;
+  if (out.capacity() < worstCaseBytes && !hasContiguousHeap(stringReserveBytes(out.capacity(), worstCaseBytes))) {
+    return false;
+  }
   out.clear();
   out.reserve(worstCaseBytes);
   bool shapedAny = false;
@@ -939,6 +941,11 @@ void* ComplexShaper::allocate(const size_t size) {
 void ComplexShaper::noteSourceUnavailable() {
   std::lock_guard<std::recursive_mutex> lock(shaperMutex());
   gUnavailable++;
+}
+
+void ComplexShaper::noteSourceInvalid() {
+  std::lock_guard<std::recursive_mutex> lock(shaperMutex());
+  unusable_ = true;
 }
 
 void ComplexShaper::deallocate(void* ptr) {

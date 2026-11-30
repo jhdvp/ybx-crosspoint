@@ -8,6 +8,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <Serialization.h>
+#include <VectorFontSupport.h>
 
 #include <algorithm>
 
@@ -194,6 +195,13 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
   if (!Storage.openFileForRead("SCT", filePath, file)) {
     return false;
   }
+#if CROSSPOINT_VECTOR_FONTS
+  if (spec.contentKey == 0) {
+    file.close();
+    clearCache();
+    return false;
+  }
+#endif
 
   // Match parameters
   bool filePartial = false;
@@ -320,6 +328,12 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
 }
 
 bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void()>& popupFn) {
+#if CROSSPOINT_VECTOR_FONTS
+  if (spec.contentKey == 0) {
+    LOG_ERR("SCT", "Cannot build section cache without EPUB content identity");
+    return false;
+  }
+#endif
   if (build_) {
     LOG_ERR("SCT", "startBuild called while a build is already active");
     return false;

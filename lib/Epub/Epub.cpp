@@ -47,6 +47,17 @@ uint32_t Epub::refreshContentKey() {
   return contentKey_;
 }
 
+bool Epub::fontFaceCacheMatches() const {
+#if CROSSPOINT_VECTOR_FONTS
+  if (!contentKeyValid_ || contentKey_ == 0) return false;
+  std::vector<CssFontFace> faces;
+  uint32_t cachedContentKey = 0;
+  return CssParser::loadFontFaces(cachePath, faces, &cachedContentKey) && cachedContentKey == contentKey_;
+#else
+  return true;
+#endif
+}
+
 bool Epub::findContentOpfFile(std::string* contentOpfFile, ZipFile* sharedZip) const {
   const auto containerPath = "META-INF/container.xml";
   size_t containerSize;
@@ -533,6 +544,12 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
       if (cacheStatus == CssParser::CacheStatus::Complete) {
         cacheLoadResult = cssParser->loadFromCache();
       }
+#if CROSSPOINT_VECTOR_FONTS
+      if (cacheLoadResult == CssParser::CacheLoadResult::Complete && !fontFaceCacheMatches()) {
+        LOG_DBG("EBP", "Font-face cache missing or stale; reparsing source stylesheets");
+        cacheLoadResult = CssParser::CacheLoadResult::Invalid;
+      }
+#endif
 
       if (cacheLoadResult == CssParser::CacheLoadResult::LowMemory) {
         LOG_ERR("EBP", "Insufficient heap to load CSS cache; keeping it for a later retry");

@@ -198,7 +198,12 @@ bool HalStorage::replaceFile(const char* tmpPath, const char* path) {
 
 bool HalStorage::replaceUserFile(const char* tmpPath, const char* path) {
   StorageLock lock;
+  const size_t pathLength = strlen(path);
   const String backup = String(path) + ".bak";
+  if (backup.length() != pathLength + 4) {
+    LOG_ERR("STORAGE", "Could not build backup path for %s", path);
+    return false;
+  }
   if (SDCard.exists(backup.c_str())) {
     LOG_ERR("STORAGE", "Refusing to replace %s while %s exists", path, backup.c_str());
     return false;

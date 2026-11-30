@@ -172,6 +172,19 @@ TEST(IndicReorder, RefusesWhenOutputBufferCannotFit) {
   memoryTest::maxContiguousBytes = std::numeric_limits<size_t>::max();
 }
 
+TEST(IndicReorder, PreflightIncludesStringGrowth) {
+  std::string out;
+  out.reserve(15);
+  const size_t capacity = out.capacity();
+  ASSERT_LT(capacity, 26u);
+  const std::string text = cps({DEVA_KA, DEVA_I, DEVA_KA, DEVA_I, DEVA_KA, DEVA_I});
+  memoryTest::maxContiguousBytes = capacity * 2;
+  EXPECT_FALSE(indicReorderForDisplay(text.c_str(), out));
+  memoryTest::maxContiguousBytes = capacity * 2 + 1;
+  EXPECT_TRUE(indicReorderForDisplay(text.c_str(), out));
+  memoryTest::maxContiguousBytes = std::numeric_limits<size_t>::max();
+}
+
 TEST(IndicReorder, Devanagari) {
   EXPECT_EQ(reorder(cps({DEVA_KA, DEVA_I})), cps({DEVA_I, DEVA_KA}));  // कि
   EXPECT_EQ(reorder(cps({DEVA_KA, DEVA_VIRAMA, DEVA_SSA, DEVA_I})),    // क्षि

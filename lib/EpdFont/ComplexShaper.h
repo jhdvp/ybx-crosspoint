@@ -95,6 +95,8 @@ class ComplexShaper {
   // or it fits neither flash nor the budget), so the shaper retries later
   // instead of treating the source as malformed.
   static void noteSourceUnavailable();
+  // Permanent source corruption: stop retrying this shaper until it is rebuilt.
+  void noteSourceInvalid();
 
   struct MemoryStats {
     size_t current = 0;

@@ -41,6 +41,7 @@ add_executable(ComplexShaperPsramAdmissionTest
 target_include_directories(ComplexShaperPsramAdmissionTest PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs
   ${REPO_ROOT}/lib/EpdFont
+  ${REPO_ROOT}/lib/Memory
   ${OT_SHAPER_INCLUDE_DIR}
   ${REPO_ROOT}/lib/Utf8
 )

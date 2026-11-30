@@ -422,6 +422,14 @@ void expectShapesCorrectlyUnderPressure(ComplexShaper& shaper, const std::string
 
 }  // namespace
 
+TEST_F(ComplexShaperTest, InvalidSourceIsNotRetried) {
+  shaper.noteSourceInvalid();
+  std::string out;
+  EXPECT_FALSE(shaper.shape(kBengaliShaping[5].utf8, out));
+  hostMillis += 1000;
+  EXPECT_FALSE(shaper.shape(kBengaliShaping[5].utf8, out));
+}
+
 TEST_F(ComplexShaperTest, RefusesShapingWhenOutputBufferCannotFit) {
   std::string out;
   memoryTest::maxContiguousBytes = 64;

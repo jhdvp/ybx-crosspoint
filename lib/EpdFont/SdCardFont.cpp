@@ -704,7 +704,7 @@ bool SdCardFont::loadShapingBlob(void* ctx, ComplexShaper::Blob* out) {
   if ((fnv1a(blob, s.shapingBlobLength) | 1u) != s.shapingBlobKey) {
     LOG_ERR("SDCF", "Shaping blob hash mismatch");
     ComplexShaper::deallocate(blob);
-    ComplexShaper::noteSourceUnavailable();
+    s.shaper->noteSourceInvalid();
     return false;
   }
   *out = ComplexShaper::Blob{blob, s.shapingBlobLength, nullptr};
