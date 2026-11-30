@@ -175,3 +175,4 @@ add_test(NAME ybx_sleep_logo_asset COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT
 
 add_subdirectory(power_settings)
 add_test(NAME PowerSettingsIntegration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_power_settings_integration.py)
+add_test(NAME BookFontCacheIdentityIntegration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_book_font_cache_identity.py)

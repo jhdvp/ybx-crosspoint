@@ -73,6 +73,8 @@ class Epub {
   const std::string& getPath() const;
   // Stable EPUB-entry identity; 0 when vector fonts are unavailable or it could not be computed.
   uint32_t getContentKey() const { return contentKey_; }
+  // Recompute identity from the current file before validating persistent font metadata.
+  uint32_t refreshContentKey();
   // Empty unless the encrypted-entry accessor failed to open.
   const std::string& getProtectionError() const { return protectionError; }
   const std::string& getTitle() const;

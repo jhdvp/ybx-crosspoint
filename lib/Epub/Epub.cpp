@@ -40,6 +40,13 @@ bool Epub::computeContentKey() {
   return contentKeyValid_;
 }
 
+uint32_t Epub::refreshContentKey() {
+#if CROSSPOINT_VECTOR_FONTS
+  computeContentKey();
+#endif
+  return contentKey_;
+}
+
 bool Epub::findContentOpfFile(std::string* contentOpfFile, ZipFile* sharedZip) const {
   const auto containerPath = "META-INF/container.xml";
   size_t containerSize;
