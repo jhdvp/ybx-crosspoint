@@ -41,3 +41,4 @@ flake.*
 /.build-logs/
 
 vendor/esp32drop/src/airdrop/core/ad_identity.h
+vendor/esp32drop/src/airdrop/core/airdrop_cert.h
