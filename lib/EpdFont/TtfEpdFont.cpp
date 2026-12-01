@@ -10,6 +10,7 @@
 #include <esp_heap_caps.h>
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 
 #include "Fnv1a.h"
