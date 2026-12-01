@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
+          fetch-depth: 0
 
       - uses: actions/setup-python@v6
         with:
@@ -28,20 +29,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-format-21
 
-      - name: Check clang-format on changed files
+      - name: Check clang-format on changed C/C++ files
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          git fetch --no-tags origin "$BASE_SHA"
-          mapfile -t files < <(git diff --name-only --diff-filter=ACM "$BASE_SHA"...HEAD \
-            | grep -E '\.(c|cpp|h|hpp)$' \
-            | grep -v -E '^lib/EpdFont/builtinFonts/' \
-            | grep -v -E '^lib/Epub/Epub/hyphenation/generated/' \
-            | grep -v -E '^lib/uzlib/' \
-            | grep -v -E '^lib/miniz/third_party/' || true)
-          if ((${#files[@]})); then
-            PATH="/usr/lib/llvm-21/bin:$PATH" clang-format-21 --dry-run --Werror -style=file "${files[@]}"
-          fi
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: PATH="/usr/lib/llvm-21/bin:$PATH" ./bin/clang-format-check-changed
 
   cppcheck:
     # Ubuntu 26.04 removed libpcre3; pioarduino's cppcheck still links libpcre.so.3.
@@ -58,7 +49,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
-          version: "latest"
+          version: "0.13.10"
           enable-cache: false
 
       - name: Install PlatformIO Core
@@ -82,11 +73,27 @@ jobs:
       - name: Install cppcheck runtime dependency
         run: |
           # pioarduino's Linux cppcheck binary links against libpcre.so.3.
+          # In newer Ubuntu runner images where libpcre3 is omitted from apt sources,
+          # download from Ubuntu archive over HTTPS and verify SHA-256 before installation.
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libpcre3
+          if ! sudo apt-get install -y --no-install-recommends libpcre3; then
+            PKG="libpcre3_8.39-13ubuntu0.22.04.1_amd64.deb"
+            SHA256="0d1eb051047eb0c637c893f618f45e1d419863bfa3bc821897ee05ad418ba22e"
+            wget -q "https://security.ubuntu.com/ubuntu/pool/main/p/pcre3/${PKG}"
+            echo "${SHA256}  ${PKG}" | sha256sum -c -
+            sudo dpkg -i "${PKG}"
+            rm -f "${PKG}"
+          fi
 
       - name: Run cppcheck
         run: pio check --fail-on-defect low --fail-on-defect medium --fail-on-defect high
+
+      - name: Analyze vendored AirDrop stack
+        run: |
+          "$HOME/.platformio/packages/tool-cppcheck/cppcheck" \
+            --enable=warning,performance,portability --inline-suppr \
+            --suppress=missingIncludeSystem --suppress=missingInclude \
+            --error-exitcode=1 -I vendor/esp32drop/src vendor/esp32drop/src
 
   build:
     name: Build ${{ matrix.env }}
@@ -113,11 +120,15 @@ jobs:
             asset: firmware-eego_a4.bin
           - env: picco
             asset: firmware-picco.bin
+          - env: x4pro-airdrop-preview
+            asset: firmware-x4pro-airdrop-preview.bin
+          - env: x4pro-airdrop-measure
+            asset: firmware-x4pro-airdrop-measure.bin
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-
+          fetch-depth: 2
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -125,7 +136,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
-          version: "latest"
+          version: "0.13.10"
           enable-cache: false
 
       - name: Install PlatformIO Core
@@ -166,24 +177,42 @@ jobs:
           set -euo pipefail
           pio run -e ${{ matrix.env }} | tee pio.log
 
-      - name: Extract firmware stats
-        run: |
-          set -euo pipefail
-          ram_line="$(grep -E "RAM:\\s" -m1 pio.log || true)"
-          flash_line="$(grep -E "Flash:\\s" -m1 pio.log || true)"
-          echo "ram_line=${ram_line}" >> "$GITHUB_OUTPUT"
-          echo "flash_line=${flash_line}" >> "$GITHUB_OUTPUT"
-          {
-            echo "## ${{ matrix.env }} firmware build stats"
-            if [ -n "$ram_line" ]; then echo "- ${ram_line}"; else echo "- RAM: not found"; fi
-            if [ -n "$flash_line" ]; then echo "- ${flash_line}"; else echo "- Flash: not found"; fi
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Run native AirDrop TLS check
+        if: matrix.env == 'x4pro-airdrop-preview'
+        run: python3 test/airdrop/tls_test.py --wolfssl-source .pio/libdeps/${{ matrix.env }}/Arduino-wolfSSL/src
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.asset }}
           path: .pio/build/${{ matrix.env }}/firmware.bin
+          if-no-files-found: error
+
+      - name: Extract firmware stats
+        id: stats
+        continue-on-error: true
+        env:
+          STATS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            BASE_SHA="$(git rev-parse HEAD^1)"
+          fi
+          python3 .github/scripts/firmware-stats.py pio.log "${{ matrix.env }}" "$STATS_SHA" \
+            ".pio/build/${{ matrix.env }}/firmware.bin" "$BASE_SHA" > firmware-stats.json
+          {
+            echo '## ${{ matrix.env }} firmware build stats'
+            echo '```json'
+            cat firmware-stats.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware stats
+        if: steps.stats.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: firmware-stats-${{ matrix.env }}
+          path: firmware-stats.json
           if-no-files-found: error
 
   unit-tests:
@@ -193,10 +222,15 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Test firmware comment and measurements
+        run: |
+          python3 -m unittest discover -s test -p test_firmware_stats.py
+          node --test test/firmware_comment.test.js
+
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build python3-pil zlib1g-dev
+          sudo apt-get install -y cmake ninja-build python3-pil python3-cryptography zlib1g-dev
 
       - name: Cache googletest source
         uses: actions/cache@v4

@@ -101,7 +101,7 @@ both firmware profiles and the 1349-test host suite were re-run green afterwards
 | **A mirror retry could re-send a streamed response.** `requestStreamOnce` flagged any `status < 0` as a connection failure, including a mid-body drop after `onStart` had already sent `200` + headers to the browser. The retry then sent a second response. The same shape could replay a POST. | `connectionFailure` now means only "the connect failed" (`openClient()` returned null). A lost answer mid-request stays on the host that produced it. |
 | **Three candidates each got the full timeout**, so a dead YBX host froze the main task for 90 s instead of 30 s. | One absolute deadline is shared across the sequence; each attempt gets the remaining budget. |
 | **An abort or a spent budget was recorded as "every host failed"**, pinning a mirror for five minutes without evidence. | `allFailed()` only runs when the loop exhausted its candidates. |
-| **Shelf provenance had no upgrade path**: books downloaded by the marker-era firmware lost On-Reader status and their markers were orphaned. | `computeOnReaderStatus()` adopts an existing `.downloaded` marker into a protected record once, then removes the marker. |
+| **Shelf provenance had no upgrade path**: books downloaded by the marker-era firmware lost On-Reader status and their markers were orphaned. | Adoption was added, then removed by `e7545ba0`: a manifest that controls a write target could plant a `.downloaded` name, and a record makes the file removable with its cache and clippings. `computeOnReaderStatus()` reads only the protected record, never the marker, so a marker-era book shows as not downloaded until it is downloaded again. |
 | **A transient open failure deleted a provenance record**, making a book permanently unremovable. | The record is only cleared when the path is really gone (`Storage.exists`). |
 | **The KOSync default change could flip very old configs.** A config written before the key existed would silently move from filename to content-hash ids. | `CONFIG_VERSION` bumped to 4; a pre-v4 config with no stored method keeps `FILENAME`. Fresh setups get `BINARY`. |
 | **The first SD read of the server choice happened on the render task under the render lock.** | The mode is read in `onEnter()` and cached; `draw()` only formats the cached label. |
@@ -374,9 +374,14 @@ git worktree remove ~/.local/state/xteink-agent-workspaces/fw-achievements-20261
 
 Owner decisions, deliberately **not** taken by the agent (survey §5 P2/P3):
 
-1. `test/test_package_release.py` (188 lines, `agents/fw-ota-release`): the
+1. ~~`test/test_package_release.py` (188 lines, `agents/fw-ota-release`): the
    release packager ships on main but its test does not. The release pipeline is
-   untested.
+   untested.~~ **Closed on `ybx/main-20261112`:** the host tests
+   `test/test_package_release.py` and `test/test_release_license.py` are carried and
+   registered in `test/CMakeLists.txt`, and they hold the packaging contracts the 2.0.1
+   release had to be corrected for — the board table against `platformio.ini`, the
+   application/factory swap guard, the accepted SDK source states, and the claims of every
+   generated document.
 2. Four host tests never carried: `test/sd_font_registry/*`,
    `test/test_confirmation_translations.py`, `test/test_text_settings_layout.py`.
    `sd_font_registry` overlaps the deferred EpdFont cluster — re-check now that
@@ -412,8 +417,11 @@ Owner decisions, deliberately **not** taken by the agent (survey §5 P2/P3):
 13. Submit both SecureNet stages upstream to the FreeInk SDK. When released,
     delete the patch assets and script and bump the pin instead of carrying them
     (`docs/ybx-sdk-patches.md` §"Updating the SDK pin", step 4).
-14. `test/test_release_license.py` arrived with develop but is not registered in
-    `test/CMakeLists.txt` — upstream does not register it either.
+14. ~~`test/test_release_license.py` arrived with develop but is not registered in
+    `test/CMakeLists.txt` — upstream does not register it either.~~ **Closed on
+    `ybx/main-20261112`:** both host suites (`test_release_license.py`,
+    `test_package_release.py`) are registered in `test/CMakeLists.txt` as the ctest cases
+    `release_license` and `package_release`.
 15. Host coverage for the mirror retry wrappers themselves: the policy has 11
     cases, but the `connectionFailure` classification and the shared-deadline
     loop in `PluginHttp.cpp` are exercised only by inspection and the device

@@ -5,10 +5,46 @@
 #include <Logging.h>
 #include <PersistableStore.h>
 
+#include <algorithm>
+#include <utility>
+
 #include "BookmarkUtil.h"
 
-bool BookmarkFile::load(const std::string& bookPath, std::vector<BookmarkEntry>& bookmarks) {
+namespace {
+constexpr size_t MAX_FILE_BYTES = 50000;  // SDCardManager::readFile limit
+
+void readSyncState(const JsonDocument& doc, BookmarkFile::SyncState& state) {
+  state.account = doc["acct"] | "";
+  for (JsonVariantConst item : doc["del"].as<JsonArrayConst>()) {
+    uint64_t id;
+    if (BookmarkUtil::parseSyncId(item | "", id)) state.deleted.push_back(id);
+  }
+  for (JsonObjectConst scope : doc["pending"].as<JsonArrayConst>()) {
+    BookmarkFile::DeletionScope pending;
+    pending.account = scope["acct"] | "";
+    for (JsonVariantConst item : scope["del"].as<JsonArrayConst>()) {
+      uint64_t id;
+      if (BookmarkUtil::parseSyncId(item | "", id)) pending.deleted.push_back(id);
+    }
+    if (!pending.account.empty() && !pending.deleted.empty()) state.pending.push_back(std::move(pending));
+  }
+}
+
+void writeDeletions(JsonArray items, const std::vector<uint64_t>& deleted) {
+  for (const uint64_t id : deleted) {
+    char hex[BookmarkUtil::SYNC_ID_HEX_SIZE];
+    BookmarkUtil::formatSyncId(id, hex);
+    items.add(static_cast<const char*>(hex));  // const char* makes ArduinoJson copy the text
+  }
+}
+
+bool write(const std::string& bookPath, const std::vector<BookmarkEntry>& bookmarks,
+           const BookmarkFile::SyncState& state);
+}  // namespace
+
+bool BookmarkFile::load(const std::string& bookPath, std::vector<BookmarkEntry>& bookmarks, SyncState* state) {
   bookmarks.clear();
+  if (state) *state = {};
 
   // Read/write go through PersistableStoreBase so the JSON parser and
   // serializer stay instantiated once, in PersistableStore.cpp.
@@ -37,13 +73,43 @@ bool BookmarkFile::load(const std::string& bookPath, std::vector<BookmarkEntry>&
       bookmark.visibleTextOffset = obj["vo"] | static_cast<uint32_t>(0);
       bookmark.hasVisibleTextOffset = true;
     }
+    bookmark.synced = obj["sy"] | false;
   }
+  if (state) readSyncState(doc, *state);
 
   LOG_DBG("BKM", "Loaded %zu bookmarks from file", bookmarks.size());
   return true;
 }
 
 bool BookmarkFile::save(const std::string& bookPath, const std::vector<BookmarkEntry>& bookmarks) {
+  // The lists callers hold do not carry deletions, so recover them from the file being replaced.
+  SyncState state;
+  {
+    JsonDocument previous;
+    if (PersistableStoreBase::readDocFromFile(BookmarkUtil::getBookmarkPath(bookPath).c_str(), previous)) {
+      readSyncState(previous, state);
+      for (JsonObjectConst obj : previous["bookmarks"].as<JsonArrayConst>()) {
+        // After a first sync every removal is recorded: a renamed bookmark loses its synced
+        // flag while the server still holds it, and deleting an unknown id is harmless there.
+        const char* xpath = obj["xpath"] | "";
+        if (state.account.empty() || !xpath[0]) continue;
+        const bool kept = std::any_of(bookmarks.begin(), bookmarks.end(),
+                                      [xpath](const BookmarkEntry& bookmark) { return bookmark.xpath == xpath; });
+        if (!kept) state.deleted.push_back(BookmarkUtil::syncId(xpath));
+      }
+    }
+  }
+  return write(bookPath, bookmarks, state);
+}
+
+bool BookmarkFile::saveSynced(const std::string& bookPath, const std::vector<BookmarkEntry>& bookmarks,
+                              const std::string& account, const std::vector<DeletionScope>& pending) {
+  return write(bookPath, bookmarks, {{}, account, pending});
+}
+
+namespace {
+bool write(const std::string& bookPath, const std::vector<BookmarkEntry>& bookmarks,
+           const BookmarkFile::SyncState& state) {
   for (const auto& bookmark : bookmarks) {
     if (bookmark.name.size() > BookmarkEntry::MAX_NAME_LENGTH) {
       LOG_ERR("BKM", "Bookmark name exceeds %zu bytes", BookmarkEntry::MAX_NAME_LENGTH);
@@ -68,6 +134,31 @@ bool BookmarkFile::save(const std::string& bookPath, const std::vector<BookmarkE
     if (bookmark.hasVisibleTextOffset) {
       obj["vo"] = bookmark.visibleTextOffset;
     }
+    if (bookmark.synced) {
+      obj["sy"] = true;
+    }
+  }
+  if (!state.account.empty()) {
+    doc["acct"] = state.account;
+  }
+  if (!state.deleted.empty()) {
+    writeDeletions(doc["del"].to<JsonArray>(), state.deleted);
+  }
+  if (!state.pending.empty()) {
+    JsonArray pending = doc["pending"].to<JsonArray>();
+    for (const auto& scope : state.pending) {
+      JsonObject item = pending.add<JsonObject>();
+      item["acct"] = scope.account;
+      writeDeletions(item["del"].to<JsonArray>(), scope.deleted);
+    }
+  }
+
+  // An incomplete or oversized document must not replace the file: the storage
+  // layer cannot read back more than 50,000 bytes. measureJson is the exact
+  // serialized file length (no terminator), so 50,000 bytes itself is valid.
+  if (doc.overflowed() || measureJson(doc) > MAX_FILE_BYTES) {
+    LOG_ERR("BKM", "Bookmark file too large or out of memory; not saved");
+    return false;
   }
 
   // writeDocToFile ensures /.crosspoint; the bookmarks subdirectory is ours.
@@ -75,3 +166,4 @@ bool BookmarkFile::save(const std::string& bookPath, const std::vector<BookmarkE
   const std::string path = BookmarkUtil::getBookmarkPath(bookPath);
   return PersistableStoreBase::writeDocToFile(path.c_str(), doc);
 }
+}  // namespace

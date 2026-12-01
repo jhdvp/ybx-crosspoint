@@ -365,6 +365,15 @@ No hardware result is claimed here; these steps are the owner's.
     carry a plausible `start_time`/`end_time` instead of `0`/`0`.
 ## On-reader shelf parity — 28 October 2026 (this branch, review fixes applied)
 
+**Superseded on 12 November 2026 by `e7545ba0` ("fix(shelf): stop adopting planted
+markers").** The section below is the October review record, not current behavior. Since
+that commit a `.downloaded` marker is never a shelf fact and never a path the shelf deletes
+or trusts (`src/util/PluginShelf.h:61,85,132`,
+`src/activities/plugins/PluginCatalogActivity.cpp:1386,1426`): "On reader" requires the
+firmware's own protected record, so a book from the marker era shows as not downloaded
+until it is downloaded again. Release notes must say that, not "legacy markers are adopted
+once and then removed".
+
 Code presence only; no device run was performed. The change adds, in
 PluginCatalogActivity, HomeActivity, CatalogActivity, FileBrowserActivity,
 PluginHttp and the new `src/util/PluginShelf.h` policy header:
@@ -429,9 +438,11 @@ PluginHttp and the new `src/util/PluginShelf.h` policy header:
    without network transfer; the footer button label is "Открыть".
 3. Long-press the row → "Скачать заново" re-downloads and overwrites without
    extra prompts; → "Убрать с полки" shows the confirm with the book title;
-   confirm removes the book, its `*.epub.downloaded` marker, its
-   `*.epub.meta.json` sidecar and its caches/recent entry only (other books,
-   settings, login intact); the row returns to normal download state.
+   confirm removes the book, its `*.epub.meta.json` sidecar and its
+   caches/recent entry only (other books, settings, login intact); the row
+   returns to normal download state. A `*.epub.downloaded` marker that an older
+   firmware planted is not part of this: `e7545ba0` stopped adopting markers, so
+   the shelf ignores the file and removal leaves it on the card.
 4. Home → More → "На ридере" (offline, airplane Wi-Fi off): folder of
    downloaded books opens; open/rename/delete work; short Back at the folder
    and long-press Back never climb above `/books/ybx` (Back at the shelf root
@@ -467,3 +478,65 @@ TLS hardening merged as a patch series into the native YBX/OTA code. Cross-origi
 ## Settings / Updates / About review merge — 29 October 2026
 
 The OTA screen now distinguishes preparation from download, adds labeled touch-only Retry/Back controls, and preserves TLS-specific and board/image failure messages. Host and firmware builds are checked separately from hardware acceptance. See [settings parity](ybx-settings-parity.md).
+
+## CrossPoint 2.1 sync — 1 December 2026
+
+Host-verified only; no device run is claimed for anything below.
+
+- Idle panel parking (`display.controllerIdle()`) is a real power/quality measure
+  on Paper Mono and the EEGO A4 only. The SDK base hook is a no-op, and no other
+  driver overrides it, so on X3/X4, X4 Pro, X4C, Metalio E-Ink 4 and Picco the
+  call does nothing: the controller stays powered until a refresh that explicitly
+  asks for power-off. `test/test_panel_idle_capability.py` pins that set so an SDK
+  driver change must land with this note.
+- An SD writeback failure during sleep now returns the reader to Home with a
+  visible reason instead of stranding it on the sleep screen, and the retry gap
+  grows 60 s → 5 min → 30 min, resetting on input. The 30-minute tier still needs
+  a device check with a write-protected card.
+- Sleep entry now paints the "SLEEPING" popup after the anti-ghosting clean, so a
+  sleep costs the two waveforms it used to, not three. Panel timing per board is
+  still unverified on hardware.
+- The retained overlay page is dropped at the top of `renderBook()` (upstream
+  `9288789c`). On the early returns before a page is drawn, an open overlay loses its
+  snapshot and repaints from scratch: one extra gray pass, no corruption. Placement
+  belongs to upstream's chapter-build heap fix, so this branch does not move it.
+- Idle prewarming now marks the framebuffer stale after it renders a lookahead page
+  (`EpubReaderActivity::idlePrewarmTick`), so a toolbar or menu opened during an idle
+  gap paints from a fresh render instead of annotating the page the reader has not
+  turned to. Host builds only. On device, check: read a page, wait past the prewarm
+  debounce (400 ms with a `.cpfont` reader font, immediate with a TTF one), open the
+  toolbar, close it — the panel must still show the page you were on, and the
+  highlight/tap targets must match that page.
+- `OptionPopup` gained real paging in this range (upstream `05f1852a`, #4460); before it,
+  lists were truncated at 16 options and the selection could not leave the window. It
+  follows the app-wide rule the full-screen lists document: a swipe moves the window and
+  leaves the selection where it is, and button navigation pulls the window back to it
+  (`UiListActivity::loop`). So after swiping past the selected row the popup shows no
+  highlight, and the physical Confirm key applies the row selected *before* the swipe.
+  Host builds only; on device confirm this reads as intended in Settings → Display →
+  UI font with more than one page of installed families, and that the touch path (tap a
+  row to move the highlight) feels like the right way to answer a paged list.
+- The UI Font picker row and its highlight now agree: when the family named by the loaded UI font
+  is no longer in the scanned list (deleted from the card with File Browser after it was applied),
+  the picker appends that name and highlights it instead of highlighting "Default" under a row that
+  prints the old name. Re-selecting it stays a no-op. Host builds only — on device: apply a font,
+  delete its folder, reopen Settings → Display → UI font, and confirm the highlighted entry is the
+  name the row shows; then pick Default and confirm the UI returns to the built-in faces.
+- `optionPopup.show()` for that picker now runs under `RenderLock`, matching every other popup
+  mutation in the file: the popup keeps its labels in a heap vector the render task indexes while
+  it paints, and the render task yields inside `displayBuffer()`. Without the lock, opening the
+  picker against an in-flight repaint could read freed label storage. Hard to hit on purpose; if a
+  popup ever repaints with garbage option text or faults right after a tap, this is the first
+  suspect.
+- Settings → Refresh Library blocks the loop task for the whole card walk, and that is exactly what
+  the Library screen's own refresh does (`LibraryListActivity::promptRebuildIndex` takes the same
+  lock, draws the same "Rebuilding…" popup, and calls the same `buildLibraryIndex`, which has no
+  progress hook). So no input is polled and nothing can cancel it for the duration; the trailing
+  `delay(1000)` is what makes the "Done"/"Failed" frame visible at all. Needs a device number:
+  time the walk on a card with a few hundred books and decide whether a progress callback inside
+  `buildLibraryIndex` is worth asking upstream for — this branch does not restructure it.
+- Publisher Fonts (Text Settings → Style, and the same row in the Reader section) only takes effect
+  while Embedded Style is on; the default is on, and the dependency is now written into
+  `docs/file-formats.md` §Version 77 rather than gated in the UI. On device confirm both halves:
+  with Embedded Style on the row changes how an `@font-face` book renders, and with it off the book
+  renders unchanged while the row keeps its value.

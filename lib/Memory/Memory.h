@@ -2,11 +2,50 @@
 
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <new>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#if defined(ESP_PLATFORM)
+#include <Arduino.h>
+#if defined(BOARD_HAS_PSRAM)
+#include <HalMemory.h>
+#endif
+#endif
+
+#if defined(CROSSPOINT_TEST)
+namespace memoryTest {
+inline thread_local bool failNextNoThrowAllocation = false;
+inline thread_local size_t maxContiguousBytes = std::numeric_limits<size_t>::max();
+}  // namespace memoryTest
+#endif
+
+inline bool hasContiguousHeap(const size_t bytes) {
+#if defined(CROSSPOINT_TEST)
+  return bytes <= memoryTest::maxContiguousBytes;
+#elif defined(ESP_PLATFORM)
+#if defined(BOARD_HAS_PSRAM)
+  // SDK malloc keeps small blocks internal and may serve larger blocks from PSRAM.
+  if (bytes <= 4096) return ESP.getMaxAllocHeap() >= bytes;
+  return HalMemory::getPsramHeap().largestBlockBytes >= bytes || ESP.getMaxAllocHeap() >= bytes;
+#else
+  return ESP.getMaxAllocHeap() >= bytes;
+#endif
+#else
+  (void)bytes;
+  return true;
+#endif
+}
+
+inline size_t stringReserveBytes(const size_t capacity, const size_t requested) {
+  constexpr size_t max = std::numeric_limits<size_t>::max();
+  if (requested >= max) return max;
+  const size_t doubled = capacity > (max - 1) / 2 ? max : capacity * 2;
+  return (requested > doubled ? requested : doubled) + 1;
+}
 
 // Nothrow versions of std::make_unique. Return nullptr on allocation failure
 // instead of calling abort() (the default when exceptions are disabled on ESP32).
@@ -25,12 +64,24 @@
 template <typename T, typename... Args>
   requires(!std::is_array_v<T>)
 std::unique_ptr<T> makeUniqueNoThrow(Args&&... args) {
+#if defined(CROSSPOINT_TEST)
+  if (memoryTest::failNextNoThrowAllocation) {
+    memoryTest::failNextNoThrowAllocation = false;
+    return nullptr;
+  }
+#endif
   return std::unique_ptr<T>(new (std::nothrow) T(std::forward<Args>(args)...));
 }
 
 template <typename T>
   requires std::is_unbounded_array_v<T>
 std::unique_ptr<T> makeUniqueNoThrow(size_t count) {
+#if defined(CROSSPOINT_TEST)
+  if (memoryTest::failNextNoThrowAllocation) {
+    memoryTest::failNextNoThrowAllocation = false;
+    return nullptr;
+  }
+#endif
   using Elem = std::remove_extent_t<T>;
   return std::unique_ptr<T>(new (std::nothrow) Elem[count]());
 }

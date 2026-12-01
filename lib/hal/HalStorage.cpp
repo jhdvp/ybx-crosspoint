@@ -31,8 +31,7 @@ HalStorage::HalStorage() {
   assert(storageMutex != nullptr);
 }
 
-// begin() and ready() are only called from setup, no need to acquire mutex for them
-
+// Setup calls begin() before any storage users start.
 bool HalStorage::begin() { return SDCard.begin(); }
 
 bool HalStorage::ready() const { return SDCard.ready(); }
@@ -45,9 +44,9 @@ class HalStorage::StorageLock {
   ~StorageLock() { xSemaphoreGiveRecursive(HalStorage::getInstance().storageMutex); }
 };
 
-void HalStorage::prepareForDeepSleep() {
+bool HalStorage::prepareForDeepSleep() {
   StorageLock lock;
-  SDCard.shutdown();
+  return SDCard.shutdown();
 }
 
 bool HalStorage::beginUsbDrive() {
@@ -126,18 +125,10 @@ UsbDriveState HalStorage::usbDriveState() const {
 uint64_t HalStorage::sdTotalBytes() { HAL_STORAGE_WRAPPED_CALL(sdTotalBytes); }
 bool HalStorage::sdUsedBytes(uint64_t& usedBytes) { HAL_STORAGE_WRAPPED_CALL(sdUsedBytes, usedBytes); }
 
-std::vector<String> HalStorage::listFiles(const char* path, int maxFiles) {
-  HAL_STORAGE_WRAPPED_CALL(listFiles, path, maxFiles);
-}
-
 String HalStorage::readFile(const char* path) { HAL_STORAGE_WRAPPED_CALL(readFile, path); }
 
 bool HalStorage::readFileToStream(const char* path, Print& out, size_t chunkSize) {
   HAL_STORAGE_WRAPPED_CALL(readFileToStream, path, out, chunkSize);
-}
-
-size_t HalStorage::readFileToBuffer(const char* path, char* buffer, size_t bufferSize, size_t maxBytes) {
-  HAL_STORAGE_WRAPPED_CALL(readFileToBuffer, path, buffer, bufferSize, maxBytes);
 }
 
 // Composed of already-locked HalStorage/HalFile operations; needs no
@@ -205,6 +196,25 @@ bool HalStorage::replaceFile(const char* tmpPath, const char* path) {
   HAL_STORAGE_WRAPPED_CALL(replaceFile, tmpPath, path);
 }
 
+bool HalStorage::replaceUserFile(const char* tmpPath, const char* path) {
+  StorageLock lock;
+  const size_t pathLength = strlen(path);
+  const String backup = String(path) + ".bak";
+  if (backup.length() != pathLength + 4) {
+    LOG_ERR("STORAGE", "Could not build backup path for %s", path);
+    return false;
+  }
+  // A sidecar beside a live file belongs to the app (clippings, notes, queue) and
+  // is never ours to consume. A sidecar with no live file can only be our own
+  // interrupted publish, so it must reach replaceFile() to be healed; refusing it
+  // here would make that path permanently unwritable.
+  if (SDCard.exists(backup.c_str()) && SDCard.exists(path)) {
+    LOG_ERR("STORAGE", "Refusing to replace %s while %s exists", path, backup.c_str());
+    return false;
+  }
+  return SDCard.replaceFile(tmpPath, path);
+}
+
 bool HalStorage::rmdir(const char* path) { HAL_STORAGE_WRAPPED_CALL(rmdir, path); }
 
 bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFile& file) {
@@ -216,10 +226,6 @@ bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFi
 }
 
 bool HalStorage::openFileForRead(const char* moduleName, const std::string& path, HalFile& file) {
-  return openFileForRead(moduleName, path.c_str(), file);
-}
-
-bool HalStorage::openFileForRead(const char* moduleName, const String& path, HalFile& file) {
   return openFileForRead(moduleName, path.c_str(), file);
 }
 
@@ -278,7 +284,6 @@ int HalFile::read() { HAL_FILE_WRAPPED_CALL(read, ); }
 size_t HalFile::write(const uint8_t* buf, size_t count) { HAL_FILE_WRAPPED_CALL(write, buf, count); }
 size_t HalFile::write(const void* buf, size_t count) { HAL_FILE_WRAPPED_CALL(write, buf, count); }
 size_t HalFile::write(uint8_t b) { HAL_FILE_WRAPPED_CALL(write, b); }
-bool HalFile::rename(const char* newPath) { HAL_FILE_WRAPPED_CALL(rename, newPath); }
 bool HalFile::isDirectory() const { HAL_FILE_FORWARD_CALL(isDirectory, ); }  // already thread-safe, no need to wrap
 void HalFile::rewindDirectory() { HAL_FILE_WRAPPED_CALL(rewindDirectory, ); }
 bool HalFile::close() { HAL_FILE_WRAPPED_CALL(close, ); }

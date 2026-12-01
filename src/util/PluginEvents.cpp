@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "BookCacheUtils.h"
 #include "PluginEventDeadline.h"
 #include "PluginEventQueue.h"
 #include "PluginHttp.h"
@@ -484,6 +485,7 @@ bool deliverLine(const DrainManifest& mf, const std::string& lineText, std::stri
           return -1;
         }
         Storage.remove(bak.c_str());
+        sleepImageChanged(dest.c_str());
         if (library::isLibraryBookFile(dest)) library::markLibraryIndexDirty();
       } else {
         Storage.remove(tmp.c_str());

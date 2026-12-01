@@ -11,6 +11,7 @@
 #include <PngToBmpConverter.h>
 #include <Txt.h>
 #include <Utf8.h>
+#include <VectorFontSupport.h>
 #include <ZipFile.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -20,6 +21,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Epub/ReaderRenderSpec.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -27,6 +29,38 @@
 
 Epub::Epub(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)) {
   cachePath = cacheDir + "/epub_" + std::to_string(std::hash<std::string>{}(this->filepath));
+}
+
+bool Epub::computeContentKey() {
+  contentKey_ = 0;
+  contentKeyValid_ = false;
+#if CROSSPOINT_VECTOR_FONTS
+  if (Txt::isTxtOrMd(filepath)) {
+    contentKey_ = kSourceManagedContentKey;
+    contentKeyValid_ = true;
+    return true;
+  }
+  contentKeyValid_ = ZipFile(filepath).computeContentKey(contentKey_);
+  if (!contentKeyValid_) contentKey_ = 0;
+#endif
+  return contentKeyValid_;
+}
+
+uint32_t Epub::refreshContentKey() {
+#if CROSSPOINT_VECTOR_FONTS
+  computeContentKey();
+#endif
+  return contentKey_;
+}
+
+bool Epub::fontFaceCacheMatches() const {
+#if CROSSPOINT_VECTOR_FONTS
+  if (!contentKeyValid_ || contentKey_ == 0) return false;
+  uint32_t cachedContentKey = 0;
+  return CssParser::fontFacesCacheKey(cachePath, cachedContentKey) && cachedContentKey == contentKey_;
+#else
+  return true;
+#endif
 }
 
 bool Epub::findContentOpfFile(std::string* contentOpfFile, ZipFile* sharedZip) const {
@@ -307,23 +341,24 @@ CssParser::ParseResult Epub::parseCssFiles(const CssParser::CacheStatus existing
     std::sort(dedupEntries.get(), dedupEntries.get() + cssFiles.size(),
               [](const CssDedupEntry& lhs, const CssDedupEntry& rhs) { return lhs.pathHash < rhs.pathHash; });
 
-    ZipFile(filepath).enumerateFileEntries([&](std::string_view entryPath, uint32_t crc32, uint32_t compressedSize) {
-      if (!FsHelpers::hasCssExtension(entryPath)) {
-        return;
-      }
+    ZipFile(filepath).enumerateFileEntries(
+        [&](std::string_view entryPath, uint32_t crc32, uint32_t compressedSize, uint32_t) {
+          if (!FsHelpers::hasCssExtension(entryPath)) {
+            return;
+          }
 
-      const uint64_t pathHash = ZipFile::fnvHash64(entryPath.data(), entryPath.size());
-      auto* match = std::lower_bound(
-          dedupEntries.get(), dedupEntries.get() + cssFiles.size(), pathHash,
-          [](const CssDedupEntry& candidate, const uint64_t hash) { return candidate.pathHash < hash; });
-      for (const auto* end = dedupEntries.get() + cssFiles.size(); match != end && match->pathHash == pathHash;
-           match++) {
-        if (entryPath == cssFiles[match->cssIndex]) {
-          match->contentKey = (static_cast<uint64_t>(crc32) << 32) | compressedSize;
-          break;
-        }
-      }
-    });
+          const uint64_t pathHash = ZipFile::fnvHash64(entryPath.data(), entryPath.size());
+          auto* match = std::lower_bound(
+              dedupEntries.get(), dedupEntries.get() + cssFiles.size(), pathHash,
+              [](const CssDedupEntry& candidate, const uint64_t hash) { return candidate.pathHash < hash; });
+          for (const auto* end = dedupEntries.get() + cssFiles.size(); match != end && match->pathHash == pathHash;
+               match++) {
+            if (entryPath == cssFiles[match->cssIndex]) {
+              match->contentKey = (static_cast<uint64_t>(crc32) << 32) | compressedSize;
+              break;
+            }
+          }
+        });
     std::sort(dedupEntries.get(), dedupEntries.get() + cssFiles.size(),
               [](const CssDedupEntry& lhs, const CssDedupEntry& rhs) { return lhs.cssIndex < rhs.cssIndex; });
   } else if (cssFiles.size() > 1) {
@@ -398,7 +433,10 @@ CssParser::ParseResult Epub::parseCssFiles(const CssParser::CacheStatus existing
       parseResult = CssParser::ParseResult::Error;
       continue;
     }
-    const CssParser::ParseResult streamResult = cssParser->loadFromStream(tempCssFile);
+    const size_t cssDirEnd = cssPath.find_last_of('/');
+    const std::string_view cssDir =
+        cssDirEnd == std::string::npos ? std::string_view{} : std::string_view(cssPath).substr(0, cssDirEnd + 1);
+    const CssParser::ParseResult streamResult = cssParser->loadFromStream(tempCssFile, cssDir);
     // Explicitly close() file before calling Storage.remove()
     tempCssFile.close();
     Storage.remove(tmpCssPath.c_str());
@@ -434,6 +472,15 @@ CssParser::ParseResult Epub::parseCssFiles(const CssParser::CacheStatus existing
     cssParser->clear();
     return CssParser::ParseResult::Error;
   }
+#if CROSSPOINT_VECTOR_FONTS
+  if (!cssParser->saveFontFaces(contentKey_)) {
+    LOG_ERR("EBP", "Failed to save @font-face rules; discarding CSS and section caches");
+    cssParser->deleteCache();
+    Storage.removeDir((cachePath + "/sections").c_str());
+    cssParser->clear();
+    return CssParser::ParseResult::Error;
+  }
+#endif
 
   LOG_DBG("EBP", "Loaded %zu CSS style rules from %zu files (%zu identical duplicates skipped, %s)",
           cssParser->ruleCount(), cssFiles.size(), skippedDuplicates,
@@ -464,6 +511,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
   LOG_DBG("EBP", "Loading ePub: %s", filepath.c_str());
 
   if (!openProtection()) return false;
+
+#if CROSSPOINT_VECTOR_FONTS
+  computeContentKey();
+#endif
 
   // Initialize spine/TOC cache
   bookMetadataCache = makeUniqueNoThrow<BookMetadataCache>(cachePath);
@@ -498,6 +549,17 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
       if (cacheStatus == CssParser::CacheStatus::Complete) {
         cacheLoadResult = cssParser->loadFromCache();
       }
+#if CROSSPOINT_VECTOR_FONTS
+      // An unreadable identity is not evidence that the content changed. fontFaceCacheMatches()
+      // reports "no match" for it, and invalidating on that answer would delete a CSS cache that
+      // is still self-consistent, then wipe the section caches built from it. Section reuse
+      // already refuses to load or build while spec.contentKey == 0 (see Section.cpp), so nothing
+      // can render from an unverified font set: keep the caches for the next open instead.
+      if (contentKeyValid_ && cacheLoadResult == CssParser::CacheLoadResult::Complete && !fontFaceCacheMatches()) {
+        LOG_DBG("EBP", "Font-face cache missing or stale; reparsing source stylesheets");
+        cacheLoadResult = CssParser::CacheLoadResult::Invalid;
+      }
+#endif
 
       if (cacheLoadResult == CssParser::CacheLoadResult::LowMemory) {
         LOG_ERR("EBP", "Insufficient heap to load CSS cache; keeping it for a later retry");
@@ -1223,27 +1285,6 @@ int Epub::getTocItemsCount() const {
   return bookMetadataCache->getTocCount();
 }
 
-// work out the section index for a toc index
-int Epub::getSpineIndexForTocIndex(const int tocIndex) const {
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
-    LOG_ERR("EBP", "getSpineIndexForTocIndex called but cache not loaded");
-    return 0;
-  }
-
-  if (tocIndex < 0 || tocIndex >= bookMetadataCache->getTocCount()) {
-    LOG_ERR("EBP", "getSpineIndexForTocIndex: tocIndex %d out of range", tocIndex);
-    return 0;
-  }
-
-  const int spineIndex = bookMetadataCache->getTocEntry(tocIndex).spineIndex;
-  if (spineIndex < 0) {
-    LOG_DBG("EBP", "Section not found for TOC index %d", tocIndex);
-    return 0;
-  }
-
-  return spineIndex;
-}
-
 int Epub::getTocIndexForSpineIndex(const int spineIndex) const { return getSpineItem(spineIndex).tocIndex; }
 
 int Epub::getSpineIndexForSize(const size_t bytes) const {
@@ -1314,14 +1355,15 @@ int Epub::resolveHrefToSpineIndex(const std::string& href) const {
   size_t targetSlash = target.find_last_of('/');
   std::string targetFilename = (targetSlash != std::string::npos) ? target.substr(targetSlash + 1) : target;
 
+  // An exact path match anywhere beats the first filename-only match.
+  int filenameMatch = -1;
   for (int i = 0; i < getSpineItemsCount(); i++) {
     const auto& spineHref = getSpineItem(i).href;
-    // Try exact match first
     if (spineHref == target) return i;
-    // Then filename-only match
-    size_t spineSlash = spineHref.find_last_of('/');
-    std::string spineFilename = (spineSlash != std::string::npos) ? spineHref.substr(spineSlash + 1) : spineHref;
-    if (spineFilename == targetFilename) return i;
+    if (filenameMatch != -1) continue;
+    const size_t spineSlash = spineHref.find_last_of('/');
+    if (spineHref.compare(spineSlash == std::string::npos ? 0 : spineSlash + 1, std::string::npos, targetFilename) == 0)
+      filenameMatch = i;
   }
-  return -1;
+  return filenameMatch;
 }

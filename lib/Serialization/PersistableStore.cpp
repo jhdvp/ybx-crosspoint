@@ -15,6 +15,11 @@ bool PersistableStoreBase::writeDocToFile(const char* path, const JsonDocument& 
   // when the copy is complete, so a short write or a power cut mid-write leaves
   // the previous document intact. Adding a second temp layer here would double
   // every save's SD writes without adding a guarantee.
+  // String drops text it cannot allocate; a short result must not replace the file.
+  if (json.length() != measureJson(doc)) {
+    LOG_ERR("PERSIST", "Out of memory writing %s", path);
+    return false;
+  }
   if (!Storage.writeFile(path, json)) {
     LOG_ERR("PERSIST", "Failed to write %s", path);
     return false;

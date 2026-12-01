@@ -4,6 +4,18 @@
 
 #include <cstring>
 
+#if defined(CROSSPOINT_TEST)
+inline thread_local int xmlParserCreateCalls = 0;
+inline thread_local int failXmlParserCreateAtCall = -1;
+#endif
+
+inline XML_Parser createXmlParser() {
+#if defined(CROSSPOINT_TEST)
+  if (++xmlParserCreateCalls == failXmlParserCreateAtCall) return nullptr;
+#endif
+  return XML_ParserCreate(nullptr);
+}
+
 // Safely tear down an expat parser: stop processing, clear callbacks, free, and null the pointer.
 inline void destroyXmlParser(XML_Parser& parser) {
   if (!parser) return;

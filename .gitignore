@@ -3,6 +3,9 @@
 .DS_Store
 .vscode
 .zed
+.codex
+.artifacts
+.impeccable
 open-x4-sdk
 fs_
 lib/EpdFont/fontsrc
@@ -36,3 +39,6 @@ flake.*
 
 # Temporary agent build logs
 /.build-logs/
+
+vendor/esp32drop/src/airdrop/core/ad_identity.h
+vendor/esp32drop/src/airdrop/core/airdrop_cert.h

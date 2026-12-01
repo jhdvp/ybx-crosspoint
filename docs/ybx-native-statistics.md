@@ -31,7 +31,9 @@ now **1.9.0**, adding the achievements request. Its `device.json` supplies
 `ybx.reading_summary`, a GET request object using the existing URL/headers
 vocabulary and `{token}`. The bundled endpoint is
 `/api/v1/crosspoint/reading/summary?limit=1`. Firmware requires an HTTPS URL;
-certificate verification still has the inherited transport limitation.
+certificate verification runs over the patched SecureNet transport, so it is enabled
+with host-name checking and fails closed without a trusted chain
+([SDK patches](ybx-sdk-patches.md)).
 Only the token template is supported in this native request; provider account
 sessions stay on YBX. Ordinary/stock plugin compatibility is unchanged.
 Existing readers need the updated SD plugin, not just the firmware binary.

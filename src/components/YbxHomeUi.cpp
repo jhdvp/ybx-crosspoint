@@ -23,10 +23,14 @@ const auto PAPER = fui::Paint::solid(fui::Color::White);
 
 YbxHomeUi::YbxHomeUi(GfxRenderer& renderer) : UiAppHost(renderer), renderer(renderer), covers(renderer) {}
 
-void YbxHomeUi::begin(const std::vector<RecentBook>& recent, bool hasCatalogs, const uint16_t pluginUpdates) {
+void YbxHomeUi::begin(const std::vector<RecentBook>& recent, bool hasCatalogs, const uint16_t pluginUpdates,
+                      const bool showOnboarding, const bool connectionFailed) {
   books = &recent;
   catalogs = hasCatalogs;
-  ybx::loadReadingSummary(summary);
+  onboarding = showOnboarding;
+  // A caller that already failed to resolve a token would land here on the same first
+  // step of loadReadingSummary(); skipping it keeps the SD token probes off the entry path.
+  if (!connectionFailed) ybx::loadReadingSummary(summary);
   catalogsLabel = tr(STR_YBX_HOME_CATALOGS);
   if (pluginUpdates > 0) {
     char suffix[16];
@@ -153,6 +157,39 @@ void YbxHomeUi::drawHero(UiScreen& screen, fui::Rect bounds) {
   fui::bookCard(screen.frame(), bounds, card);
 }
 
+void YbxHomeUi::drawOnboarding(UiScreen& screen, fui::Rect bounds) {
+  const auto& theme = screen.theme();
+  const int bodyLine = screen.target().lineHeight(theme.bodyText.font);
+  const int smallLine = screen.target().lineHeight(theme.smallText.font);
+  const auto card = ybxhome::onboardingCard(bounds, bodyLine, smallLine);
+  screen.target().stroke(bounds, INK, 2);
+  auto ask = theme.bodyText;
+  ask.bold = true;
+  ask.maxLines = card.ask.height / std::max(1, bodyLine);
+  if (!card.ask.empty()) screen.target().text(card.ask, tr(STR_YBX_ONBOARD_ASK), ask);
+  static constexpr std::array STEPS = {StrId::STR_YBX_ONBOARD_STEP_WIFI, StrId::STR_YBX_ONBOARD_STEP_PAIR,
+                                       StrId::STR_YBX_ONBOARD_STEP_CODE};
+  static_assert(STEPS.size() == static_cast<size_t>(ybxhome::ONBOARDING_STEPS),
+                "the card geometry sizes itself on this list");
+  // Number and text keep separate columns, so no translation concatenates them.
+  // Step two repeats the pairing screen's Sign in label (STR_PLUGIN_SIGN_IN).
+  auto step = theme.smallText;
+  step.maxLines = 1;
+  char digit[4];
+  for (size_t i = 0; i < STEPS.size(); ++i) {
+    const int top = card.steps.y + static_cast<int>(i) * smallLine;
+    if (top + smallLine > card.steps.bottom()) break;
+    snprintf(digit, sizeof(digit), "%u", static_cast<unsigned>(i) + 1);
+    screen.target().text(
+        {card.steps.x, static_cast<int16_t>(top), static_cast<int16_t>(smallLine), static_cast<int16_t>(smallLine)},
+        digit, step);
+    screen.target().text({static_cast<int16_t>(card.steps.x + smallLine), static_cast<int16_t>(top),
+                          static_cast<int16_t>(card.steps.width - smallLine), static_cast<int16_t>(smallLine)},
+                         I18N.get(STEPS[i]), step);
+  }
+  drawAction(screen, card.button, ybxhome::onboardingAction, tr(STR_YBX_ONBOARD_CONNECT));
+}
+
 void YbxHomeUi::drawRecent(UiScreen& screen, fui::Rect bounds) {
   if (books->size() < 2 || bounds.empty()) return;
   const auto& theme = screen.theme();
@@ -216,7 +253,10 @@ void YbxHomeUi::draw(UiScreen& screen) {
                        tr(STR_YBX), brand);
   screen.target().line({layout.header.x, layout.header.bottom()}, {layout.header.right(), layout.header.bottom()}, 2,
                        INK);
-  drawHero(screen, layout.hero);
+  if (onboarding)
+    drawOnboarding(screen, layout.hero);
+  else
+    drawHero(screen, layout.hero);
   drawRecent(screen, layout.recent);
   const int statistics = ybxhome::statisticsAction(books->size(), catalogs);
   screen.frame().hit(layout.statistics, SELECT, statistics, fui::InputTouch);
@@ -224,7 +264,8 @@ void YbxHomeUi::draw(UiScreen& screen) {
   drawYbxReadingPanel(screen, layout.statistics, summary);
   const int base = books->size();
   for (int i = 0; i < layout.actionCount; ++i) {
-    const int value = ybxhome::actionForPosition(base, catalogs, base + 1 + i);
+    // Footer cells keep their own ids; the pairing card is a separate ring action.
+    const int value = ybxhome::actionForPosition(base, catalogs, base + 1 + i, false);
     const char* label = value == base + 1                              ? tr(STR_LIBRARY)
                         : value == ybxhome::moreAction(base, catalogs) ? tr(STR_TOOL_MORE)
                                                                        : catalogsLabel.c_str();

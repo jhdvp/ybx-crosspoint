@@ -12,6 +12,16 @@
 #include "clippings/SelectionGeometry.h"
 
 namespace {
+TEST(ReaderRenderSpecSignature, IncludesEpubContentKey) {
+  ReaderRenderSpec spec;
+  spec.fontId = 7;
+  spec.viewportWidth = 800;
+  spec.viewportHeight = 600;
+  const uint32_t original = readerRenderSpecSignature(spec);
+  spec.contentKey = 0x12345678u;
+  EXPECT_NE(readerRenderSpecSignature(spec), original);
+}
+
 struct Reader {
   std::string text;
   size_t pos = 0;
@@ -307,6 +317,18 @@ TEST(ClippingHighlight, LegacySignatureIncludesCharacterAndWordSpacing) {
   spec.characterSpacing = 0;
   spec.wordSpacingPercent = 110;
   EXPECT_NE(readerRenderSpecSignature(spec), original);
+}
+
+TEST(ClippingHighlight, LegacySignatureIncludesPublisherFontMode) {
+  ReaderRenderSpec spec;
+  const auto off = readerRenderSpecSignature(spec);
+  spec.publisherFonts = PublisherFonts::Accents;
+  const auto accents = readerRenderSpecSignature(spec);
+  spec.publisherFonts = PublisherFonts::All;
+  const auto all = readerRenderSpecSignature(spec);
+  EXPECT_NE(off, accents);
+  EXPECT_NE(off, all);
+  EXPECT_NE(accents, all);
 }
 
 TEST(SelectionGeometry, KeepsCursorClearOfHintsOnEitherAxis) {

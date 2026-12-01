@@ -19,37 +19,89 @@ struct Layout {
   bool landscape = false;
 };
 
+// Pairing hint for a reader with no YBX account. It replaces the hero, which
+// would only repeat "choose a book" on a device that cannot get books yet.
+inline bool needsOnboarding(bool linked, bool hasRecentBooks) { return !linked && !hasRecentBooks; }
+constexpr int ONBOARDING_STEPS = 3;
+constexpr int ONBOARDING_ASK_LINES = 2;
+// Kept away from the position-derived ids, which stay below books + 7.
+constexpr int onboardingAction = 64;
+constexpr int ONBOARDING_PADDING = 8;
+constexpr int ONBOARDING_GAP = 6;
+
+// What the card asks for: two ask lines, three step lines and the button.
+inline int onboardingCardHeight(int bodyLine, int smallLine) {
+  return 2 * ONBOARDING_PADDING + ONBOARDING_ASK_LINES * bodyLine + ONBOARDING_STEPS * smallLine + 2 * ONBOARDING_GAP +
+         std::max(44, 2 * smallLine + 8);
+}
+
+struct OnboardingCard {
+  freeink::ui::Rect ask, steps, button;
+};
+
+// The button is pinned to the bottom of the hero and the content above it keeps
+// whole lines. A hero shorter than onboardingCardHeight gives up step lines
+// first, then the second ask line, so the question and the button are the last
+// things to go; nothing is ever drawn over the next block.
+inline OnboardingCard onboardingCard(freeink::ui::Rect hero, int bodyLine, int smallLine) {
+  using freeink::ui::Rect;
+  const int x = hero.x + ONBOARDING_PADDING;
+  const int width = std::max(0, hero.width - 2 * ONBOARDING_PADDING);
+  const int top = hero.y + ONBOARDING_PADDING;
+  const int bottom = hero.bottom() - ONBOARDING_PADDING;
+  const int buttonHeight = std::max(0, std::min(std::max(44, 2 * smallLine + 8), bottom - top));
+  const int buttonTop = bottom - buttonHeight;
+  const int room = std::max(0, buttonTop - ONBOARDING_GAP - top);
+  int stepLines = ONBOARDING_STEPS;
+  int askLines = ONBOARDING_ASK_LINES;
+  const auto needed = [&] { return askLines * bodyLine + stepLines * smallLine + 2 * ONBOARDING_GAP; };
+  while (needed() > room && stepLines > 0) --stepLines;
+  while (needed() > room && askLines > 0) --askLines;
+  const int stepsHeight = stepLines * smallLine;
+  const Rect ask{static_cast<int16_t>(x), static_cast<int16_t>(top), static_cast<int16_t>(width),
+                 static_cast<int16_t>(askLines * bodyLine)};
+  const Rect steps{static_cast<int16_t>(x), static_cast<int16_t>(buttonTop - ONBOARDING_GAP - stepsHeight),
+                   static_cast<int16_t>(width), static_cast<int16_t>(stepsHeight)};
+  const Rect button{static_cast<int16_t>(x), static_cast<int16_t>(buttonTop), static_cast<int16_t>(width),
+                    static_cast<int16_t>(buttonHeight)};
+  return {ask, steps, button};
+}
+
 // Preserve legacy IDs for destinations; More is the one extra action.
 inline int moreAction(int books, bool catalogs) { return books + (catalogs ? 5 : 4); }
 inline int statisticsAction(int books, bool catalogs) { return moreAction(books, catalogs) + 1; }
-inline int visibleCount(int books, bool catalogs) { return books + (catalogs ? 4 : 3); }
+inline int visibleCount(int books, bool catalogs, bool onboarding) {
+  return books + (catalogs ? 4 : 3) + (onboarding ? 1 : 0);
+}
 inline int moreChoiceAction(int books, bool catalogs, int choice) {
   if (choice == 0) return books;
   if (choice == 1) return books + (catalogs ? 3 : 2);
   if (choice == 2) return books + (catalogs ? 4 : 3);
   return -1;
 }
-inline int actionForPosition(int books, bool catalogs, int position) {
-  if (position < 0 || position >= visibleCount(books, catalogs)) return -1;
+inline int actionForPosition(int books, bool catalogs, int position, bool onboarding) {
+  if (position < 0 || position >= visibleCount(books, catalogs, onboarding)) return -1;
   if (position < books) return position;
   const int index = position - books;
   if (index == 0) return statisticsAction(books, catalogs);
-  if (index == 1) return books + 1;
-  if (catalogs && index == 2) return books + 2;
+  if (onboarding && index == 1) return onboardingAction;
+  const int rest = onboarding ? index - 1 : index;
+  if (rest == 1) return books + 1;
+  if (catalogs && rest == 2) return books + 2;
   return moreAction(books, catalogs);
 }
-inline int visibleSelection(int current, int books, bool catalogs) {
-  for (int i = 0; i < visibleCount(books, catalogs); ++i)
-    if (actionForPosition(books, catalogs, i) == current) return current;
+inline int visibleSelection(int current, int books, bool catalogs, bool onboarding) {
+  for (int i = 0; i < visibleCount(books, catalogs, onboarding); ++i)
+    if (actionForPosition(books, catalogs, i, onboarding) == current) return current;
   return moreAction(books, catalogs);
 }
-inline int moveSelection(int current, int books, bool catalogs, int direction) {
-  const int count = visibleCount(books, catalogs);
+inline int moveSelection(int current, int books, bool catalogs, bool onboarding, int direction) {
+  const int count = visibleCount(books, catalogs, onboarding);
   for (int pos = 0; pos < count; ++pos) {
-    if (actionForPosition(books, catalogs, pos) == current)
-      return actionForPosition(books, catalogs, (pos + count + direction) % count);
+    if (actionForPosition(books, catalogs, pos, onboarding) == current)
+      return actionForPosition(books, catalogs, (pos + count + direction) % count, onboarding);
   }
-  return actionForPosition(books, catalogs, 0);
+  return actionForPosition(books, catalogs, 0, onboarding);
 }
 
 inline Layout layout(freeink::ui::Rect safe, int bodyLine, int smallLine, bool catalogs, bool hasRecent = true,

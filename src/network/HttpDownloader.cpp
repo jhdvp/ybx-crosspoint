@@ -111,13 +111,6 @@ int HttpDownloader::lastStatus() { return g_lastStatus; }
 
 bool HttpDownloader::lastAnswerRedirected() { return g_lastRedirected; }
 
-bool HttpDownloader::fetchUrl(const std::string& url, Stream& outContent, const std::string& username,
-                              const std::string& password, const std::vector<Header>& headers) {
-  return fetchUrl(
-      url, [&outContent](const uint8_t* data, size_t len) { return outContent.write(data, len) == len; }, username,
-      password, headers);
-}
-
 bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData, const std::string& username,
                               const std::string& password, const std::vector<Header>& headers) {
   LOG_DBG("HTTP", "Fetching: %s", url.c_str());
@@ -127,6 +120,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
 }
 
 bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData, const FetchOptions& options) {
+  if (options.wwwAuthenticateOut) options.wwwAuthenticateOut->clear();
   // OPDS fetches need what fetchResumable withholds: the final HTTP status
   // and a 401 body (auth documents are served as 401 bodies). Direct GET with
   // a manual redirect loop; catalog feeds are small enough that Range resume
@@ -183,6 +177,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
           return true;
         },
         options.shouldAbort);
+    if (options.wwwAuthenticateOut) *options.wwwAuthenticateOut = http.getCombinedHeader("www-authenticate");
     if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
       const std::string location = http.getHeader("location");
       std::string next;
@@ -312,7 +307,7 @@ HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url,
     Storage.remove(partPath.c_str());
     return result;
   }
-  if (!Storage.replaceFile(partPath.c_str(), destPath.c_str())) {
+  if (!Storage.replaceUserFile(partPath.c_str(), destPath.c_str())) {
     LOG_ERR("HTTP", "Failed to move download into place: %s", destPath.c_str());
     Storage.remove(partPath.c_str());
     return FILE_ERROR;
@@ -364,7 +359,7 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     Storage.remove(partPath.c_str());
     return HTTP_ERROR;
   }
-  if (!Storage.replaceFile(partPath.c_str(), destPath.c_str())) {
+  if (!Storage.replaceUserFile(partPath.c_str(), destPath.c_str())) {
     LOG_ERR("HTTP", "Failed to move download into place: %s", destPath.c_str());
     Storage.remove(partPath.c_str());
     return FILE_ERROR;

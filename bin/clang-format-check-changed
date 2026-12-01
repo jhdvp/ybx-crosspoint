@@ -3,12 +3,17 @@
 # unformatted files from other YBX agent branches untouched.
 set -euo pipefail
 
-if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+if [[ -n "${BASE_REF:-}" ]]; then
+  base="$BASE_REF"
+elif [[ -n "${GITHUB_BASE_REF:-}" ]]; then
   base="origin/${GITHUB_BASE_REF}"
 else
   base="HEAD^"
 fi
-git rev-parse --verify "$base" >/dev/null
+if [[ -z "${base//0/}" ]]; then
+  base="$(git hash-object -t tree /dev/null)"
+fi
+git rev-parse --verify "$base^{commit}" >/dev/null
 fmt="${CLANG_FORMAT_BIN:-clang-format-21}"
 "$fmt" --version
 checked=0

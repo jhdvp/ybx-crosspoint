@@ -17,9 +17,16 @@
 #include "activities/network/CalibreConnectActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AirDropBuildConfig.h"
 #include "util/PluginEvents.h"
 #include "util/QrUtils.h"
 #include "util/TaskWatchdog.h"
+
+#if CROSSPOINT_AIRDROP
+#include <Memory.h>
+
+#include "activities/network/AirDropActivity.h"
+#endif
 
 namespace {
 // AP Mode configuration
@@ -74,6 +81,7 @@ void CrossPointWebServerActivity::onEnter() {
   // demand — release them up front instead of aborting in startWebServer()
   // when the heap comes up short (observed on X3 with a Korean SD font).
   if (auto* fcm = renderer.getFontCacheManager()) {
+    RenderLock lock;
     fcm->releaseSdFontCaches();
     LOG_DBG("WEBACT", "Free heap after SD font cache release: %d bytes", ESP.getFreeHeap());
   }
@@ -113,6 +121,7 @@ void CrossPointWebServerActivity::onExit() {
   LOG_DBG("WEBACT", "Free heap at onExit start: %d bytes", ESP.getFreeHeap());
 
   state = WebServerActivityState::SHUTTING_DOWN;
+  webServer.reset();
   stopDnsServer();
   MDNS.end();
 
@@ -152,6 +161,10 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     modeName = "Create Hotspot";
   } else if (mode == NetworkMode::OPDS_BROWSER) {
     modeName = "OPDS Browser";
+#if CROSSPOINT_AIRDROP
+  } else if (mode == NetworkMode::AIRDROP) {
+    modeName = "AirDrop";
+#endif
 #if FREEINK_CAP_USB_MSC
   } else if (mode == NetworkMode::USB_DRIVE) {
     modeName = "USB Drive";
@@ -173,6 +186,38 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
 #if FREEINK_CAP_USB_MSC
   if (mode == NetworkMode::USB_DRIVE) {
     activityManager.goToUsbDrive();
+    return;
+  }
+#endif
+
+#if CROSSPOINT_AIRDROP
+  if (mode == NetworkMode::AIRDROP) {
+    if (WiFi.getMode() != WIFI_MODE_NULL) {
+      WiFi.disconnect(false);
+      WiFi.mode(WIFI_OFF);
+    }
+    auto activity = makeUniqueNoThrow<AirDropActivity>(renderer, mappedInput);
+    if (!activity) {
+      LOG_ERR("WEBACT", "AirDrop allocation failed (%u bytes)", static_cast<unsigned>(sizeof(AirDropActivity)));
+      return;
+    }
+    startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+      state = WebServerActivityState::MODE_SELECTION;
+      auto picker = makeUniqueNoThrow<NetworkModeSelectionActivity>(renderer, mappedInput);
+      if (!picker) {
+        LOG_ERR("WEBACT", "Network mode allocation failed (%u bytes)",
+                static_cast<unsigned>(sizeof(NetworkModeSelectionActivity)));
+        onGoHome();
+        return;
+      }
+      startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+        if (result.isCancelled) {
+          onGoHome();
+        } else {
+          onNetworkModeSelected(std::get<NetworkModeResult>(result.data).mode);
+        }
+      });
+    });
     return;
   }
 #endif
@@ -304,14 +349,6 @@ void CrossPointWebServerActivity::startAccessPoint() {
 void CrossPointWebServerActivity::startWebServer() {
   LOG_DBG("WEBACT", "Starting web server...");
 
-  // Repeat the release right before the allocation: the WiFi selection screen
-  // rendered since onEnter(), and a CJK SSID repopulates the SD-font caches.
-  if (auto* fcm = renderer.getFontCacheManager()) {
-    LOG_DBG("WEBACT", "Free heap before SD font cache release: %d bytes", ESP.getFreeHeap());
-    fcm->releaseSdFontCaches();
-    LOG_DBG("WEBACT", "Free heap before server alloc: %d bytes", ESP.getFreeHeap());
-  }
-
   // Create the web server instance
   webServer.reset(new CrossPointWebServer());
   // An upload holds loop() inside handleClient(), so input is sampled on each received chunk instead. On a slow
@@ -326,7 +363,7 @@ void CrossPointWebServerActivity::startWebServer() {
                      mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasHomeGesture();
     return leaveRequested;
   });
-  webServer->begin();
+  webServer->begin(renderer);
 
   if (webServer->isRunning()) {
     state = WebServerActivityState::SERVER_RUNNING;
@@ -481,11 +518,6 @@ void CrossPointWebServerActivity::render(RenderLock&&) {
 void CrossPointWebServerActivity::renderServerRunning() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
-
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
-                 isApMode ? tr(STR_HOTSPOT_MODE) : tr(STR_FILE_TRANSFER), nullptr);
-  GUI.drawSubHeader(renderer, Rect{0, metrics.topPadding + metrics.headerHeight, pageWidth, metrics.tabBarHeight},
-                    connectedSSID.c_str());
 
   if (!isApMode) {
     renderWifiIndicator(metrics.topPadding + metrics.headerHeight);

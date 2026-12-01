@@ -34,6 +34,9 @@ class Epub {
   std::string contentBasePath;
   // Uniq cache key based on filepath
   std::string cachePath;
+  // Stable identity of the EPUB entries, used to invalidate embedded-font caches.
+  uint32_t contentKey_ = 0;
+  bool contentKeyValid_ = false;
   // Spine and TOC cache
   std::unique_ptr<BookMetadataCache> bookMetadataCache;
   // CSS parser for styling
@@ -54,6 +57,8 @@ class Epub {
   bool parseTocNcxFile() const;
   bool parseTocNavFile() const;
   void discoverCssFilesFromZip();
+  bool computeContentKey();
+  bool fontFaceCacheMatches() const;
   CssParser::ParseResult parseCssFiles(CssParser::CacheStatus existingCacheStatus) const;
 
  public:
@@ -67,6 +72,10 @@ class Epub {
   void setupCacheDir() const;
   const std::string& getCachePath() const;
   const std::string& getPath() const;
+  // Stable EPUB-entry identity; 0 when vector fonts are unavailable or it could not be computed.
+  uint32_t getContentKey() const { return contentKey_; }
+  // Recompute identity from the current file before validating persistent font metadata.
+  uint32_t refreshContentKey();
   // Empty unless the encrypted-entry accessor failed to open.
   const std::string& getProtectionError() const { return protectionError; }
   const std::string& getTitle() const;
@@ -90,7 +99,6 @@ class Epub {
   BookMetadataCache::TocEntry getTocItem(int tocIndex) const;
   int getSpineItemsCount() const;
   int getTocItemsCount() const;
-  int getSpineIndexForTocIndex(int tocIndex) const;
   int getTocIndexForSpineIndex(int spineIndex) const;
   size_t getCumulativeSpineItemSize(int spineIndex) const;
   // First spine index whose cumulative size reaches `bytes`, or -1 past the end.

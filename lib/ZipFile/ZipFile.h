@@ -78,6 +78,8 @@ class ZipFile {
   // stop (returns true) instead of a write failure — used by header probes
   // that only need the first bytes of an entry.
   bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false);
+  // Stable identity of all central-directory entries; 0 when unavailable.
+  bool computeContentKey(uint32_t& out);
 
   template <typename F>
   bool enumerateFilePaths(F&& callback) {
@@ -88,12 +90,12 @@ class ZipFile {
       return true;
     }
 
-    return enumerateFileEntries([&callback](std::string_view path, uint32_t, uint32_t) { callback(path); });
+    return enumerateFileEntries([&callback](std::string_view path, uint32_t, uint32_t, uint32_t) { callback(path); });
   }
 
-  // Callback receives (path, crc32, compressedSize) for each central-directory
-  // entry. Always scans the central directory: the slim-stat cache does not
-  // hold CRCs.
+  // Callback receives (path, crc32, compressedSize, uncompressedSize) for each
+  // central-directory entry. Always scans the central directory: the slim-stat
+  // cache does not hold CRCs.
   template <typename F>
   bool enumerateFileEntries(F&& callback) {
     const bool wasOpen = isOpen();
@@ -120,10 +122,10 @@ class ZipFile {
       }
 
       file.seekCur(12);
-      uint32_t crc32, compressedSize;
+      uint32_t crc32, compressedSize, uncompressedSize;
       file.read(&crc32, 4);
       file.read(&compressedSize, 4);
-      file.seekCur(4);
+      file.read(&uncompressedSize, 4);
       uint16_t nameLen, m, k;
       file.read(&nameLen, 2);
       file.read(&m, 2);
@@ -133,7 +135,7 @@ class ZipFile {
       if (nameLen < sizeof(itemName)) {
         file.read(itemName, nameLen);
         itemName[nameLen] = '\0';
-        callback(std::string_view{itemName, nameLen}, crc32, compressedSize);
+        callback(std::string_view{itemName, nameLen}, crc32, compressedSize, uncompressedSize);
       } else {
         file.seekCur(nameLen);
       }

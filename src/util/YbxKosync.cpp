@@ -219,6 +219,11 @@ bool needsTakeOver() { return stateManualConflict; }
 
 bool isActive() { return YBX_SYNC.enabled && YBX_SYNC.provisioned; }
 
+bool isNativeAccount() {
+  return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getBaseUrl() == YBX_SYNC_URL &&
+         KOREADER_STORE.getUsername() == YBX_SYNC_USER;
+}
+
 Status getStatus() {
   return deriveStatus(YBX_SYNC.enabled, stateTokenPresent, stateManualConflict, YBX_SYNC.mismatch,
                       static_cast<Outcome>(YBX_SYNC.outcome));

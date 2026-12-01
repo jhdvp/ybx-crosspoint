@@ -9,6 +9,10 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 
+#if CROSSPOINT_AIRDROP
+#include "components/icons/airdrop.h"
+#endif
+
 namespace fui = freeink::ui;
 
 namespace {
@@ -16,16 +20,29 @@ struct ModeRow {
   NetworkMode mode;
   StrId label;
   StrId desc;
-  UIIcon icon;
+  fui::BitmapRef icon;
 };
 
+constexpr fui::BitmapRef bitmapRefFromIcon(const freeink::Icon& icon) {
+  return {icon.bits, icon.w, icon.h, fui::BitmapFormat::Mask1};
+}
+
 constexpr ModeRow MODE_ROWS[] = {
-    {NetworkMode::JOIN_NETWORK, StrId::STR_JOIN_NETWORK, StrId::STR_JOIN_DESC, UIIcon::Wifi},
-    {NetworkMode::CONNECT_CALIBRE, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CALIBRE_DESC, UIIcon::Library},
-    {NetworkMode::CREATE_HOTSPOT, StrId::STR_CREATE_HOTSPOT, StrId::STR_HOTSPOT_DESC, UIIcon::Hotspot},
-    {NetworkMode::OPDS_BROWSER, StrId::STR_OPDS_BROWSER, StrId::STR_OPDS_DESC, UIIcon::Book},
+    {NetworkMode::JOIN_NETWORK, StrId::STR_JOIN_NETWORK, StrId::STR_JOIN_DESC, bitmapRefFromIcon(icon_wifi_32)},
+    {NetworkMode::CONNECT_CALIBRE, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CALIBRE_DESC,
+     bitmapRefFromIcon(icon_library_32)},
+    {NetworkMode::CREATE_HOTSPOT, StrId::STR_CREATE_HOTSPOT, StrId::STR_HOTSPOT_DESC,
+     bitmapRefFromIcon(icon_radio_tower_32)},
+    {NetworkMode::OPDS_BROWSER, StrId::STR_OPDS_BROWSER, StrId::STR_OPDS_DESC, bitmapRefFromIcon(icon_book_32)},
+#if CROSSPOINT_AIRDROP
+#if defined(CROSSPOINT_AIRDROP_MEASURE_ONLY) && CROSSPOINT_AIRDROP_MEASURE_ONLY == 1
+    {NetworkMode::AIRDROP, StrId::STR_AIRDROP, StrId::STR_AIRDROP_MEASURE_DESC, bitmapRefFromIcon(icon_airdrop_32)},
+#else
+    {NetworkMode::AIRDROP, StrId::STR_AIRDROP, StrId::STR_AIRDROP_DESC, bitmapRefFromIcon(icon_airdrop_32)},
+#endif
+#endif
 #if FREEINK_CAP_USB_MSC
-    {NetworkMode::USB_DRIVE, StrId::STR_USB_DRIVE, StrId::STR_USB_DRIVE_DESC, UIIcon::Usb},
+    {NetworkMode::USB_DRIVE, StrId::STR_USB_DRIVE, StrId::STR_USB_DRIVE_DESC, bitmapRefFromIcon(icon_usb_32)},
 #endif
 };
 static_assert(sizeof(MODE_ROWS) / sizeof(MODE_ROWS[0]) == NetworkModeSelectionActivity::MAX_ITEM_COUNT);
@@ -43,7 +60,7 @@ NetworkModeSelectionActivity::NetworkModeSelectionActivity(GfxRenderer& renderer
     fui::ListItem item;
     item.label = I18N.get(row.label);
     item.subtitle = I18N.get(row.desc);
-    item.icon = listIconFor(row.icon, 32);  // subtitle rows carry the larger icon
+    item.icon = row.icon;  // subtitle rows carry the larger icon
     item.actionValue = static_cast<int16_t>(rowCount_);
     rowModes_[rowCount_] = row.mode;
     rowItems_[rowCount_++] = item;

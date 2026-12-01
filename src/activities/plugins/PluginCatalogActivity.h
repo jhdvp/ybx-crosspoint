@@ -41,9 +41,8 @@ class PluginCatalogActivity final : public CatalogActivity {
   // rootMode returns Home instead of popping to Settings.
   // updateTarget opens Plugin Hub straight into that plugin's update screen.
   // Out-of-line construction/destruction needs the complete SecureHttpClient type.
-  explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                 bool rootMode = false, std::string updateTarget = {},
-                                 bool nativeYbx = false);
+  explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool rootMode = false,
+                                 std::string updateTarget = {}, bool nativeYbx = false);
   ~PluginCatalogActivity() override;
 
   void onEnter() override;
@@ -174,6 +173,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   // found or abandoned.
   std::string updateTarget;
   std::string pickerReturnName;  // plugin identity to reselect after leaving a catalog
+  std::string downloadFailure;   // shown after "Download failed", e.g. "HTTP 404"
   std::vector<Item> items;
   // Row buffer over items/browseLists plus the synthetic pager rows; rebuilt
   // lazily on the render task whenever rowsDirty (items or state changed).
@@ -309,6 +309,7 @@ class PluginCatalogActivity final : public CatalogActivity {
   void promptRemoveShelfBook(int itemIndex);
   // ZIP-magic gate on a finished .epub download (removed and failed when wrong).
   bool verifyDownloadedEpub();
+  void noteFileFailure();
   void beginAuth();
   void pollAuth();
   bool refreshCredentialToken();  // password grant: mint a token from config creds

@@ -9,11 +9,13 @@
 #include <Memory.h>
 #include <WiFi.h>
 #include <esp_rom_crc.h>
+#include <strings.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
@@ -161,6 +163,7 @@ bool FontDownloadActivity::internString(const char* text, StrRef& outRef) {
 
 bool FontDownloadActivity::fetchAndParseManifest() {
   if (auto* fcm = renderer.getFontCacheManager()) {
+    RenderLock lock(*this);
     fcm->releaseSdFontCaches();
   }
   // Rescan installed families before any TLS or JSON buffers exist. The rescan
@@ -525,6 +528,15 @@ bool FontDownloadActivity::computeFileCrc32(const char* path, uint32_t& outCrc) 
   return true;
 }
 
+void FontDownloadActivity::suspendFontsForMutation(const char* familyName) {
+  if (fontsSuspended_ || (strcasecmp(familyName, SETTINGS.uiFontFamilyName) != 0 &&
+                          strcasecmp(familyName, SETTINGS.sdFontFamilyName) != 0))
+    return;
+  RenderLock lock(*this);
+  sdFontSystem.releaseForStorage(renderer);
+  fontsSuspended_ = true;
+}
+
 void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
   {
     RenderLock lock(*this);
@@ -541,9 +553,11 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
   // hold tens of KB the TLS session needs; release them up front rather than
   // starving the transfer. They repopulate on demand after the download.
   if (auto* fcm = renderer.getFontCacheManager()) {
+    RenderLock lock(*this);
     fcm->releaseSdFontCaches();
     LOG_DBG("FONT", "Free heap after SD font cache release: %d bytes", ESP.getFreeHeap());
   }
+  suspendFontsForMutation(str(family.name));
 
   // Check before touching the family directory so a failed update leaves the
   // installed family unchanged.
@@ -593,7 +607,12 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
                                                      cancelRequested_ = true;
                                                      goHomeRequested_ = true;
                                                    }
-                                                   requestUpdate(true);
+                                                   // Progress arrives on every chunk, and each fast repaint drives the
+                                                   // screen's black pixels again; repaint at most every 5 s.
+                                                   if (millis() - lastProgressRepaintMs_ >= 5000) {
+                                                     lastProgressRepaintMs_ = millis();
+                                                     requestUpdate(true);
+                                                   }
                                                  },
                                                  // Bulk font transfers follow GitHub's release-asset redirect over
                                                  // verified https: the CA bundle covers both github.com and the
@@ -700,6 +719,7 @@ void FontDownloadActivity::onDeleteConfirmationResult(const ActivityResult& resu
   }
   auto& family = families_[familyIndex];
 
+  suspendFontsForMutation(str(family.name));
   if (fontInstaller_.deleteFamily(str(family.name)) != FontInstaller::Error::OK) {
     RenderLock lock(*this);
     state_ = ERROR;

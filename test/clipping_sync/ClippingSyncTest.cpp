@@ -5,9 +5,7 @@
 #include <KOReaderCredentialStore.h>
 #include <SecureHttpClient.h>
 #include <strings.h>
-#include <strings.h>
 
-#include <algorithm>
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -50,7 +48,13 @@ void reset() {
   syncCredentials.baseUrl = "https://sync.test";
   fake::remoteResponse = "{\"cursor\":0,\"more\":false,\"items\":[]}";
   syncCredentials.enabled = true;
+  syncCredentials.credentialsPresent = true;
   syncCredentials.customHeaders.clear();
+}
+// Mirrors syncEngine's clipping-only gate for tests that exercise the transport directly.
+bool runClippings() {
+  if (!syncCredentials.enabled) return true;
+  return clippingSync::run(book, "hash");
 }
 void released() {
   auto* scratch = buildscratch::claim(32768);
@@ -86,7 +90,7 @@ void maximumTextRoundTrip() {
   fake::remoteResponse.clear();
   serializeJson(response, fake::remoteResponse);
   assert(fake::remoteResponse.size() > 24 * 1024);
-  assert(clippingSync::run(book, "hash"));
+  assert(runClippings());
   released();
   assert(fake::uploads.size() == 1);
   assert(fake::uploads.front().size() > 8 * 1024);
@@ -114,13 +118,14 @@ void everyRequestSendsAuthHeaders(const SyncCredentials::Header& custom, const s
 #endif
   add("kept");
   add("removed");
-  assert(clippingSync::run(book, "hash"));  // Probe, two uploads, pull.
+  assert(runClippings());  // Probe, two uploads, pull.
   released();
   assert(CLIPPINGS.loadForBook(book, "", "", "epub"));
   assert(CLIPPINGS.removeClippingAt(1));
   CLIPPINGS.unload();
   fake::uploads.clear();
   fake::headers.clear();
+  fake::requests = 0;
   assert(clippingSync::run(book, "hash"));  // Probe, delete, pull.
   released();
   assert(fake::uploads.size() == 1);
@@ -136,6 +141,24 @@ void everyRequestSendsAuthHeaders(const SyncCredentials::Header& custom, const s
     }
     assert(values == std::vector<std::string>{authorization});
   }
+}
+
+void directCallsAreGatedBeforeIo() {
+  reset();
+  add("kept");
+  syncCredentials.enabled = false;
+  assert(clippingSync::run(book, "hash"));
+  assert(fake::requests == 0);
+  assert(fake::tlsAttempts == 0);
+  assert(fake::headers.empty());
+
+  reset();
+  add("kept");
+  syncCredentials.credentialsPresent = false;
+  assert(!clippingSync::run(book, "hash"));
+  assert(fake::requests == 0);
+  assert(fake::tlsAttempts == 0);
+  assert(fake::headers.empty());
 }
 
 constexpr const char* nativeBook = "/apps/notes/note-0123456789abcdef.md";
@@ -277,6 +300,7 @@ void refusesRemoteAnchorForEditedQuoteButKeepsLocalClip() {
 
 int main() {
   buildscratch::lend(framebuffer.data(), framebuffer.size());
+  directCallsAreGatedBeforeIo();
   maximumTextRoundTrip();
   const std::string basic = "Basic cmVhZGVyOnBhc3M=";
   everyRequestSendsAuthHeaders({}, basic);
@@ -298,12 +322,12 @@ int main() {
     if (failure == 0) fake::failHttpAt = 0;
     if (failure == 1) fake::incomplete = true;
     if (failure == 2) fake::remoteResponse.assign(32768, 'x');
-    assert(!clippingSync::run(book, "hash"));
+    assert(!runClippings());
     released();
   }
   reset();
   fake::failAlloc = 0;
-  assert(!clippingSync::run(book, "hash"));
+  assert(!runClippings());
   released();
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
   reset();
@@ -336,7 +360,7 @@ int main() {
   buildscratch::reclaim();
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
   reset();
-  assert(!clippingSync::run(book, "hash"));  // Missing loan must fail safely.
+  assert(!runClippings());  // Missing loan must fail safely.
   assert(fake::requests == 0);
 #endif
   std::puts("Clipping sync tests passed");

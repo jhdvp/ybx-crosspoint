@@ -3,6 +3,8 @@
 #include <FontCacheManager.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <KOReaderCredentialStore.h>
+#include <KOReaderDocumentId.h>
 #include <Memory.h>
 #include <TrustedTime.h>
 
@@ -16,6 +18,8 @@
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
 #include "XtcReaderActivity.h"
+#include "activities/RenderLock.h"
+#include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
 #include "util/ReaderSessionJournal.h"
 #include "util/ReadingStats.h"
@@ -83,7 +87,10 @@ void ReaderActivity::onEnter() {
     APP_STATE.saveToFile();
   }
 
-  sdFontSystem.ensureLoaded(renderer);
+  {
+    RenderLock lock;
+    sdFontSystem.ensureLoaded(renderer);
+  }
   applyInitialOrientation();
 
   if (!loadBook()) {
@@ -106,6 +113,9 @@ void ReaderActivity::rememberBookOnceRendered() {
 
 void ReaderActivity::onExit() {
   Activity::onExit();
+
+  // The first page can finish rendering after the last reader loop.
+  rememberBookOnceRendered();
 
   // Keep rebuildable font buffers from pinning the heap between reading sessions.
   if (auto* fontCache = renderer.getFontCacheManager()) {
@@ -187,6 +197,15 @@ void ReaderActivity::flushReaderSession() {
     // subscribed.
     if (!readingstats::recordSession(sessionId, summary.startEpoch, summary.durationSeconds, bookPath)) {
       LOG_ERR("READER", "reading stats not updated");
+    }
+    // Keep the upstream per-session sync history alongside YBX's local stats.
+    // Plugins still receive the binary id below; sync uses the configured match method.
+    const bool binaryMatch = KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::BINARY;
+    const std::string syncDocument =
+        binaryMatch ? KOReaderDocumentId::calculate(bookPath) : KOReaderDocumentId::calculateFromFilename(bookPath);
+    if (!readingSessionLog::append(syncDocument, bookPath, getBookTitle(), summary.startEpoch, summary.durationSeconds,
+                                   summary.startProgressBp, summary.endProgressBp)) {
+      LOG_ERR("READER", "reading session sync history not updated");
     }
     if (pluginevents::anySubscriber(pluginevents::Event::ReaderSession)) {
       // A previous session's flush may have failed and still own the checkpoint.

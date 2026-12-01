@@ -313,6 +313,31 @@ bool ZipFile::close() {
   return true;
 }
 
+bool ZipFile::computeContentKey(uint32_t& out) {
+  out = 0;
+  uint32_t hash = 2166136261u;
+  const auto mixByte = [&hash](const uint8_t byte) {
+    hash ^= byte;
+    hash *= 16777619u;
+  };
+  const auto mix32 = [&mixByte](const uint32_t value) {
+    for (int shift = 0; shift < 32; shift += 8) mixByte(static_cast<uint8_t>(value >> shift));
+  };
+  bool sawEntry = false;
+  const bool scanned = enumerateFileEntries([&](const std::string_view path, const uint32_t crc32,
+                                                const uint32_t compressedSize, const uint32_t uncompressedSize) {
+    sawEntry = true;
+    for (const char byte : path) mixByte(static_cast<uint8_t>(byte));
+    mixByte(0);
+    mix32(crc32);
+    mix32(uncompressedSize);
+    mix32(compressedSize);
+  });
+  if (!scanned || !sawEntry) return false;
+  out = hash ? hash : 1;
+  return true;
+}
+
 bool ZipFile::getInflatedFileSize(const char* filename, size_t* size) {
   FileStatSlim fileStat = {};
   if (!loadFileStatSlim(filename, &fileStat)) {
@@ -492,12 +517,13 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t ch
 
     size_t remaining = inflatedDataSize;
     while (remaining > 0) {
-      const size_t dataRead = file.read(buffer, remaining < chunkSize ? remaining : chunkSize);
-      if (dataRead == 0) {
+      const int readResult = file.read(buffer, remaining < chunkSize ? remaining : chunkSize);
+      if (readResult <= 0) {  // read() returns -1 on an SD error
         LOG_ERR("ZIP", "Could not read more bytes");
         free(buffer);
         return false;
       }
+      const auto dataRead = static_cast<size_t>(readResult);
 
       if (out.write(buffer, dataRead) != dataRead) {
         free(buffer);

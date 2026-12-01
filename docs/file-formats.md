@@ -90,6 +90,61 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 78
+
+Version 78 adds the EPUB content key (`u32`) after `publisherFonts` in the
+section header and includes it in render-signature validation. Replacing a book
+at the same path therefore rebuilds its sections instead of reusing glyph tokens
+measured for different embedded-font bytes.
+
+### Version 77
+
+The header gains a `publisherFonts` byte after `wordSpacingPercent` (0 off, 1 ignore
+body font, 2 all). Publisher Fonts is off by default and is exposed only on PSRAM
+boards. It only applies while Embedded Style is on: with that row off the book's own
+CSS is skipped, so the `spec` keeps Publisher Fonts at Off rather than storing the
+selected value twice. Words and blocks whose CSS `font-family` names an `@font-face` font embedded
+in the book are laid out in that font; their font ids come from the family, point
+size, and EPUB content key, so cached pages reload the matching font bytes by id.
+
+Ignore Body Font keeps the reader font for the main body family. When no embedded
+font is declared on `html` or `body`, a bounded scan of ordinary paragraph text
+infers that family before layout, so paragraph-defined body fonts use the reader
+font from the first page. If that optional scan cannot allocate or read its probe,
+the parse continues with Publisher Fonts disabled.
+
+CSS cache version 21 uses defined-property bit 31 for `font-family` and appends the
+family's 32-bit hash to each style. `css_fonts.cache` lists the book's `@font-face`
+rules: a version byte (the CSS cache version), a face count, the EPUB content key
+(u32), then per face the family hash (u32), flags (bit 0 bold, bit 1 italic), and a
+length-prefixed (u8) source path inside the EPUB. The content key hashes the central
+directory's entry paths, CRC32 values, and compressed/uncompressed sizes, so replacing
+a book at the same path cannot reuse font metadata from different font bytes.
+
+### Version 76
+
+Version 76 shapes Indic text (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya,
+Tamil, Telugu, Kannada, Malayalam, Sinhala) in the book's language. Fonts with
+shaping data form conjuncts, reph and positioned marks from the font's
+OpenType tables (lib/OtShaper), and other fonts reorder pre-base vowel signs;
+both change word widths, so cached word positions from version 75 no longer
+match. TextBlock's former `hasFocus` byte became a flags byte: bit 1 adds a
+`displayBytes` count (after `paragraphStartWord`), a `displayOff[]` table and
+a `display[]` blob that hold each complex-script word in the form layout
+measured it in (ShapingTokens.h glyph, advance and offset tokens, or reordered
+vowel signs from a font without shaping data), so page renders draw exactly
+that without running the shaper. A word a shaping font could not shape while
+memory was short keeps the unshaped form it was measured in. Words without a
+display entry are resolved from `text[]` when drawn. Older completed and
+partial section caches rebuild automatically; book metadata and reading
+progress are kept.
+
+### Version 75
+
+Version 75 keeps the binary layout and rebuilds completed and partial sections.
+Headings are no longer hyphenated, which can change cached line breaks and page
+positions. Book metadata and saved progress are kept.
+
 ### Version 74
 
 Version 74 keeps the binary layout and rebuilds completed and partial sections.
@@ -409,7 +464,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 64
+#define EXPECTED_VERSION 78
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
@@ -475,20 +530,31 @@ struct BlockStyle {
 
 struct TextBlock {
     u16 wordCount;
-    u8 hasFocus;
+    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v76)")]];
     u16 textBytes [[comment("Total size of text[], including one NUL per word")]];
+    u16 paragraphStartWord [[comment("Visual index of the paragraph's first logical word, 0xFFFF = continuation line")]];
+    if ((flags & 2) != 0) {
+        u16 displayBytes [[comment("Total size of display[], including one NUL per stored entry")]];
+    }
 
     if (wordCount > 0) {
+        u32 sourceRange[wordCount * 2] [[comment("Chapter codepoint range of each word: start, end (exclusive)")]];
         u16 textOff[wordCount] [[comment("Byte offset of word i's text within text[]")]];
         s16 wordXPos[wordCount];
-        if (hasFocus != 0) {
+        if ((flags & 1) != 0) {
             u16 wordFocusSuffixX[wordCount] [[comment("Suffix x offset from word start")]];
         }
+        if ((flags & 2) != 0) {
+            u16 displayOff[wordCount] [[comment("Offset within display[], 0xFFFF = resolve text[] when drawn")]];
+        }
         WordStyle wordStyle[wordCount];
-        if (hasFocus != 0) {
+        if ((flags & 1) != 0) {
             u8 wordFocusBoundary[wordCount] [[comment("UTF-8 byte boundary between bold prefix and suffix")]];
         }
         char text[textBytes] [[comment("All words back to back, each NUL-terminated")]];
+        if ((flags & 2) != 0) {
+            char display[displayBytes] [[comment("Measured form of complex-script words (shaped glyph tokens, or reordered text from a font without shaping data)")]];
+        }
     }
 
     BlockStyle blockStyle;
@@ -613,6 +679,8 @@ struct SectionBin {
     bool focusReadingEnabled;
     s8 characterSpacing;
     u8 wordSpacingPercent;
+    u8 publisherFonts;
+    u32 contentKey;
 
     u16 pageCount;
     u32 pageLutOffset;
@@ -655,6 +723,41 @@ if (parsedSize != fileSize) {
     std::warning(std::format("Unparsed data detected: {} bytes remaining at offset 0x{:X}", fileSize - parsedSize, parsedSize));
 }
 ```
+
+`contentKey` identifies the book contents a section cache was built from, so a
+cache survives an SD timestamp change but is refused after the book is
+replaced. TXT and Markdown books keep their cache under `section` and their
+invalidation under `Txt::validateCache()`, so they ship no `@font-face` cache
+keyed by content identity. Those formats still write a fixed non-zero key
+(`kSourceManagedContentKey`) to mark identity as known, and their section and
+`layout.dat` files follow the book's own invalidation. A zero key always means
+identity is unreadable: the reader refuses to reuse or build an identity-keyed
+cache and keeps the existing files, because the next open may read the identity.
+
+## Bookmark JSON (`/.crosspoint/bookmarks/<flattened-book-path>.json`)
+
+The top-level `bookmarks` array stores each bookmark's `xpath`, `percentage`,
+`summary`, computed spine/page fields (`si`, `pc`, `pp`), optional visible-text
+offset (`vo`), optional `name`, and `sy: true` after a successful sync. The
+document may also contain:
+
+- `acct`: account identity that owns the current deletion list.
+- `del`: hexadecimal sync IDs deleted from that account.
+- `pending`: per-account deletion scopes retained for a future matching account,
+  each with its own `acct` and `del` fields.
+
+The file is limited to 50,000 serialized bytes.
+
+## Reading-session sync logs
+
+`/.crosspoint/reading_sessions.jsonl` is append-only, one JSON object per line:
+`doc` (32-hex document id), `start` (Unix seconds), `secs` (active reading
+seconds), `tz` (UTC offset minutes), `from`/`to` (whole-book basis points),
+`path`, and `title`. Path and title stay local and are not uploaded.
+
+`/.crosspoint/reading_sessions_sync.json` stores the acknowledged `account` and
+byte `offset` into that log. The offset resets when it exceeds the current log
+size; the server ignores duplicate session ids after other replacements.
 
 ## CLX1 — library index (`.crosspoint/library.idx`)
 
@@ -780,6 +883,94 @@ reading-session record: the
 affected history day is simply absent from the archive (totals and the chart are
 unaffected), and a replayed delivery cannot double-count archived seconds
 because the snapshot is committed before the archive is touched.
+
+## `.cpfont` shaping section
+
+A style that shapes an Indic script carries a shaping section after every
+style's bitmap data. Its absolute file offset is the style TOC's last `u32`
+(`shapingOffset`); 0 means the style has none. Readers that predate the
+section never look past the bitmaps.
+
+The section header is little-endian:
+
+| Field | Type | Meaning |
+|---|---|---|
+| magic | `char[4]` | `CPSH` |
+| version | `u16` | 2 (the layout font carries `CPpl`; firmware ignores version 1) |
+| reserved | `u16` | 0 |
+| ppem26_6 | `u32` | size the section was built for, in 26.6 pixels |
+| blobLength | `u32` | bytes of layout font that follow |
+| blobHash | `u32` | FNV-1a of the layout font; keys its flash slot and shared face |
+
+The layout font that follows is an OpenType font holding only `head`, `hhea`,
+`maxp`, `hmtx`, `cmap`, `GDEF`, `GSUB`, `GPOS`, `CPpl` and (when it fits the
+128 KB flash slot) `CPac`. Its glyph order is the one the style's glyph tokens
+(U+F0000 + glyph ID) index.
+
+### `CPac`: lookup filters
+
+`CPac` lets `lib/OtShaper` skip lookups and subtables that cannot match
+without computing filters on the device. A font without it (or whose counts
+do not match its lookups) has them computed on the heap instead.
+
+Every field is big-endian except the digest records:
+
+| Field | Type | Meaning |
+|---|---|---|
+| version | `u16` | 1 |
+| reserved | `u16` | 0 |
+| gsubLookups, gposLookups | `u16` each | lookups in GSUB and GPOS |
+| gsubSubtables, gposSubtables | `u32` each | subtables across those lookups |
+
+Then, for GSUB and then GPOS:
+
+1. one digest record per lookup: the glyphs any of its subtables can start at;
+2. one `u32` per lookup: the index of its first subtable record;
+3. one digest record per subtable.
+
+A digest record is HarfBuzz's set digest: three 64-bit masks (bit
+`(glyph >> shift) & 63`, shifts 4, 0 and 6), stored as little-endian `u64`s
+so the device can copy them into memory as they are.
+
+### `CPpl`: shaping plans
+
+`CPpl` holds the plans `lib/OtShaper` would otherwise build from `GSUB` and
+`GPOS` on the device (`ot::Plan`): which lookups run, in which stages, with
+which masks. The converter (`shaping_blob.py`) stores one per script and pair
+of language systems a request of up to three language tags can select;
+identical plans are stored once. Firmware without TTF support reads plans
+only from here. Every field is big-endian:
+
+| Field | Type | Meaning |
+|---|---|---|
+| version | `u16` | 1 |
+| planCount | `u16` | plan records that follow |
+
+Each plan record is 14 bytes:
+
+| Field | Type | Meaning |
+|---|---|---|
+| script | `u8` | `ot::Script` (0 Devanagari … 9 Sinhala) |
+| reserved | `u8` | 0 |
+| gsubKey, gposKey | `u32` each | the language system chosen in GSUB and GPOS: its tag, `dflt`, or 0 for the script's default |
+| offset | `u32` | from the start of `CPpl` to the plan |
+
+A plan:
+
+| Field | Type | Meaning |
+|---|---|---|
+| chosenScript | `u32` | the GSUB script tag the plan follows (`dev2`, `deva`, …) |
+| shaper | `u8` | 0 default, 1 Indic, 2 USE |
+| reserved | `u8[3]` | 0 |
+| globalMask | `u32` | mask of the features on by default |
+| masks | `u32[10]` | glyph mask bit of `rphf pref blwf abvf half pstf init isol medi fina` (0 = absent) |
+| wouldStages | `u8[5]` | GSUB stage of `rphf pref blwf pstf vatu`; 0xFF = absent |
+| reserved | `u8[3]` | 0 |
+
+Then, for GSUB and then GPOS: `stageCount` and `lookupCount` (`u16` each),
+`stageCount` stages (`u16` lookups before the stage ends, `u8` `ot::Pause`
+run after it, `u8` reserved) and `lookupCount` lookups (`u16` lookup index,
+`u8` lookup flags, `u8` reserved, `u32` mask).
 
 ## Clipping store (`/.crosspoint/clippings/epub_<path-hash>.bin`)
 

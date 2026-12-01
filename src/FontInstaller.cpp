@@ -153,7 +153,16 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
   return Error::OK;
 }
 
-void FontInstaller::refreshRegistry() { registry_.discover(); }
+void FontInstaller::refreshRegistry() {
+#if CROSSPOINT_VECTOR_FONTS
+  // Keep the saved selections through the rescan; install/delete must not drop
+  // them at the family cap.
+  SdCardFontRegistry::SavedFamilies saved{SETTINGS.sdFontFamilyName, SETTINGS.uiFontFamilyName, true};
+  registry_.discover(&saved);
+#else
+  registry_.discover();
+#endif
+}
 
 bool FontInstaller::isFamilyInstalled(const char* familyName) const {
   return registry_.findFamily(familyName) != nullptr;
