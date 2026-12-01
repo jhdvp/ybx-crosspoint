@@ -178,9 +178,9 @@ void YbxHomeUi::drawOnboarding(UiScreen& screen, fui::Rect bounds) {
     const int top = card.steps.y + static_cast<int>(i) * smallLine;
     if (top + smallLine > card.steps.bottom()) break;
     snprintf(digit, sizeof(digit), "%u", static_cast<unsigned>(i) + 1);
-    screen.target().text({card.steps.x, static_cast<int16_t>(top), static_cast<int16_t>(smallLine),
-                          static_cast<int16_t>(smallLine)},
-                         digit, step);
+    screen.target().text(
+        {card.steps.x, static_cast<int16_t>(top), static_cast<int16_t>(smallLine), static_cast<int16_t>(smallLine)},
+        digit, step);
     screen.target().text({static_cast<int16_t>(card.steps.x + smallLine), static_cast<int16_t>(top),
                           static_cast<int16_t>(card.steps.width - smallLine), static_cast<int16_t>(smallLine)},
                          I18N.get(STEPS[i]), step);

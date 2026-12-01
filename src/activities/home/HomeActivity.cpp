@@ -317,9 +317,9 @@ void HomeActivity::onEnter() {
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
 
   if (ybxHomeUi && initialMenuItem == HomeMenuItem::NONE)
-    selectorIndex = ybxOnboarding
-                        ? ybxhome::onboardingAction
-                        : base == 0 ? 1 : ybxhome::actionForPosition(base, slotItem() != HomeMenuItem::NONE, 0, false);
+    selectorIndex = ybxOnboarding ? ybxhome::onboardingAction
+                    : base == 0   ? 1
+                                  : ybxhome::actionForPosition(base, slotItem() != HomeMenuItem::NONE, 0, false);
 
   if (ybxHomeUi)
     selectorIndex = ybxhome::visibleSelection(selectorIndex, base, slotItem() != HomeMenuItem::NONE, ybxOnboarding);

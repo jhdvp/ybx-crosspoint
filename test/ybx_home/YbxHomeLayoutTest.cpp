@@ -1,8 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <utility>
-
 #include <set>
+#include <utility>
 
 #include "util/YbxHomeLayout.h"
 
@@ -16,8 +15,8 @@ bool contains(fui::Rect outer, fui::Rect inner) {
 // A part the hero cannot hold is dropped instead of drawn, so only its
 // position has to stay inside.
 bool placed(fui::Rect outer, fui::Rect inner) {
-  return contains(outer, inner) || (inner.empty() && inner.x >= outer.x && inner.y >= outer.y &&
-                                    inner.right() <= outer.right());
+  return contains(outer, inner) ||
+         (inner.empty() && inner.x >= outer.x && inner.y >= outer.y && inner.right() <= outer.right());
 }
 bool overlaps(fui::Rect a, fui::Rect b) {
   return a.x < b.right() && a.right() > b.x && a.y < b.bottom() && a.bottom() > b.y;
@@ -123,8 +122,7 @@ TEST(YbxHomeNavigation, PairingCardJoinsTheRingWithoutLosingAnyAction) {
       withCard.erase(ybxhome::onboardingAction);
       // Exactly one action was added: the ordinary ring survives intact.
       EXPECT_EQ(plain, withCard);
-      EXPECT_EQ(ybxhome::visibleSelection(ybxhome::onboardingAction, books, catalogs, true),
-                ybxhome::onboardingAction);
+      EXPECT_EQ(ybxhome::visibleSelection(ybxhome::onboardingAction, books, catalogs, true), ybxhome::onboardingAction);
       EXPECT_EQ(ybxhome::moveSelection(-1, books, catalogs, true, 1), first);
       EXPECT_EQ(ybxhome::actionForPosition(books, catalogs, count, true), -1);
     }

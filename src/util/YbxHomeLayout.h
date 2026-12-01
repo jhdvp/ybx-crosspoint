@@ -31,8 +31,8 @@ constexpr int ONBOARDING_GAP = 6;
 
 // What the card asks for: two ask lines, three step lines and the button.
 inline int onboardingCardHeight(int bodyLine, int smallLine) {
-  return 2 * ONBOARDING_PADDING + ONBOARDING_ASK_LINES * bodyLine + ONBOARDING_STEPS * smallLine +
-         2 * ONBOARDING_GAP + std::max(44, 2 * smallLine + 8);
+  return 2 * ONBOARDING_PADDING + ONBOARDING_ASK_LINES * bodyLine + ONBOARDING_STEPS * smallLine + 2 * ONBOARDING_GAP +
+         std::max(44, 2 * smallLine + 8);
 }
 
 struct OnboardingCard {
