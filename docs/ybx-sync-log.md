@@ -120,3 +120,23 @@ which upstream commit is already inside the fork, and what was still open.
   `if 'Import' in globals():`, the same entry point `scripts/gen_i18n.py` and `scripts/git_branch.py`
   use, and it is measured rather than assumed: with both headers removed, a build run regenerates
   `ad_identity.h` byte-identically and `airdrop_cert.h` with a new throwaway key.
+- Two more host-toolchain misses surfaced the same way, both after `f7d8e2bd`. `unit-tests` reported
+  `ad_serve.h:303:11: error: implicit declaration of function 'strncasecmp'`: `vendor/esp32drop` is
+  compiled into the firmware *and* into the host contract programs, and glibc declares `strncasecmp`
+  in `<strings.h>` rather than `<string.h>`, which Apple clang folds together. `fbd682d6` includes
+  `<strings.h>` at the call site's header, the way `test/airdrop/serve_test.c` already does. The same
+  log settles the remaining doubt from the transitive-include audit: the build reached `[576/577]`
+  targets, so the 19 other candidates compile under gcc as they are and no speculative include was
+  needed.
+- `Build x4pro-airdrop-preview` failed inside `test/airdrop/tls_test.py`, and for two reasons that
+  only a Linux host has: the runner image defaults its C compiler to ISO C23, where `src/tls13.c:2226`
+  calling `gettimeofday` without `<sys/time.h>` is an error rather than a warning, and glibc keeps
+  `pow`/`log` in `libm`, which `wolfcrypt/src/dh.c` needs at link time. A gcc:13 container sweep of
+  all 129 wolfSSL package sources measures the first one exactly: one file fails under `-std=c2x`,
+  zero under `-std=gnu17`, so the check now pins that dialect instead of editing the vendored package
+  (the firmware builds wolfSSL with the pinned xtensa toolchain and is unaffected), and the `client_test`
+  link passes `-lm`. The check also stops swallowing the compiler's stderr, which is why the first two
+  CI rounds had to be root-caused from the command line in the traceback rather than the diagnostics.
+  Measured in that same container, this is the first Linux execution of the TLS adapter at all: four
+  loopback connections on ECDHE-ECDSA-AES128-GCM-SHA256, session resumption on the second, a 6 MiB
+  record stream, and TLS 1.3 server rejection asserted.

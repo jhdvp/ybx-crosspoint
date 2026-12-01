@@ -129,6 +129,11 @@ int main() {
 }
 '''
 flags = ['-DWOLFSSL_USER_SETTINGS', '-DWOLFSSL_OPTIONS_H', '-DWOLFSSL_CLIENT_EXAMPLE', '-DCROSSPOINT_AIRDROP=1', '-DCROSSPOINT_TLS12_SERVER_ONLY', '-DHAVE_SERVER_RENEGOTIATION_INFO', '-DWOLFSSL_TLS13', '-DWOLFSSL_HAVE_SP_ECC', '-DWOLFSSL_SP_SMALL', '-DHAVE_CURVE25519', '-DHAVE_SNI', '-DWOLFSSL_KEY_GEN', '-DWC_RC2']
+# wolfSSL 5.7.2 is not C23-clean (tls13.c uses gettimeofday without <sys/time.h>, which a
+# C23-default host cc rejects). The firmware builds it with the pinned xtensa toolchain, so
+# this check pins the pre-C23 dialect and keeps testing TLS behaviour instead of upstream
+# language conformance.
+c_dialect = '-std=gnu17'
 with tempfile.TemporaryDirectory(prefix='crosspoint-tls-') as directory:
     root = Path(directory)
     spec = importlib.util.spec_from_file_location('generate_airdrop_identity', repo / 'scripts/generate_airdrop_identity.py')
@@ -141,7 +146,10 @@ with tempfile.TemporaryDirectory(prefix='crosspoint-tls-') as directory:
 
     def build(path):
         output = root / (path.parent.name + '_' + path.stem + '.o')
-        subprocess.run(['cc', '-Os', '-I' + str(lib), *flags, '-c', str(path), '-o', str(output)], check=True, capture_output=True)
+        result = subprocess.run(['cc', c_dialect, '-Os', '-I' + str(lib), *flags, '-c', str(path), '-o', str(output)],
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise SystemExit(f'{path} failed to compile with cc:\n{result.stderr}')
         return str(output)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         objects = list(pool.map(build, files))
@@ -246,7 +254,10 @@ int main(int argc, char** argv) {
 }
 ''')
     executable = root / 'client_test'
-    subprocess.run(['cc', '-I' + str(root), '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(client), str(root / 'libwolfssl.a'), '-o', str(executable)], check=True)
+    # glibc keeps pow/log in libm, which wolfcrypt's dh.c needs; Apple's libSystem exports them
+    # without a flag, so only the Linux link notices. The adapter link above uses c++, whose
+    # libstdc++ already drags libm in.
+    subprocess.run(['cc', c_dialect, '-I' + str(root), '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(client), str(root / 'libwolfssl.a'), '-lm', '-o', str(executable)], check=True)
     cert, key = root / 'cert.pem', root / 'key.pem'
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-pkeyopt', 'ec_param_enc:named_curve', '-nodes', '-keyout', str(key), '-out', str(cert), '-subj', '/CN=localhost', '-days', '1'], check=True, capture_output=True)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
