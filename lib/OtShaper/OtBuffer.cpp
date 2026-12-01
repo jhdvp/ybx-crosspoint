@@ -95,8 +95,7 @@ bool Buffer::prepare(const unsigned maxGlyphs) {
   const size_t bytes =
       static_cast<size_t>(maxGlyphs) * (2 * sizeof(GlyphInfo) + sizeof(GlyphPosition) + sizeof(uint16_t));
   if (!heapAvailable(bytes)) return false;
-  return info.reserve(maxGlyphs) && scratch.reserve(maxGlyphs) && pos.reserve(maxGlyphs) &&
-         indices.reserve(maxGlyphs);
+  return info.reserve(maxGlyphs) && scratch.reserve(maxGlyphs) && pos.reserve(maxGlyphs) && indices.reserve(maxGlyphs);
 }
 
 uint8_t Buffer::allocateLigId() {

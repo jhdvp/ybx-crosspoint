@@ -70,8 +70,9 @@ void deferDeletions(BookmarkFile::SyncState& state) {
     state.deleted.clear();
     return;
   }
-  const auto found = std::find_if(state.pending.begin(), state.pending.end(),
-                                  [&](const BookmarkFile::DeletionScope& scope) { return scope.account == state.account; });
+  const auto found =
+      std::find_if(state.pending.begin(), state.pending.end(),
+                   [&](const BookmarkFile::DeletionScope& scope) { return scope.account == state.account; });
   if (found == state.pending.end()) {
     state.pending.push_back({state.account, std::move(state.deleted)});
   } else {

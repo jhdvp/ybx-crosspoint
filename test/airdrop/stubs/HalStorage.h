@@ -239,8 +239,8 @@ class HalStorage {
   bool remove(const char* path) { return fake::files.erase(path) != 0; }
   bool rename(const char* from, const char* to) {
     const std::string source = from;
-    const bool partFailure = fake::failPartRename && source.size() >= 5 &&
-                             source.compare(source.size() - 5, 5, ".part") == 0;
+    const bool partFailure =
+        fake::failPartRename && source.size() >= 5 && source.compare(source.size() - 5, 5, ".part") == 0;
     if (fake::fail(fake::failRename) || partFailure || !exists(from) || exists(to)) return false;
     std::vector<std::pair<std::string, std::shared_ptr<fake::Node>>> moved;
     moved.reserve(fake::files.size());

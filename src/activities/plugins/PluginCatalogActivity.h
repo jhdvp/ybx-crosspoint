@@ -41,9 +41,8 @@ class PluginCatalogActivity final : public CatalogActivity {
   // rootMode returns Home instead of popping to Settings.
   // updateTarget opens Plugin Hub straight into that plugin's update screen.
   // Out-of-line construction/destruction needs the complete SecureHttpClient type.
-  explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                 bool rootMode = false, std::string updateTarget = {},
-                                 bool nativeYbx = false);
+  explicit PluginCatalogActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool rootMode = false,
+                                 std::string updateTarget = {}, bool nativeYbx = false);
   ~PluginCatalogActivity() override;
 
   void onEnter() override;

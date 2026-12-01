@@ -63,8 +63,7 @@ class Vector {
   }
   bool push_back(const T& value) {
     if (size_ == capacity_) {
-      if (capacity_ > std::numeric_limits<size_t>::max() / 2 ||
-          !grow(capacity_ == 0 ? 1 : capacity_ * 2)) {
+      if (capacity_ > std::numeric_limits<size_t>::max() / 2 || !grow(capacity_ == 0 ? 1 : capacity_ * 2)) {
         return false;
       }
     }
@@ -75,8 +74,7 @@ class Vector {
   bool insert(const iterator position, const T& value) {
     const size_t index = position == data_ ? 0 : static_cast<size_t>(position - data_);
     if (size_ == capacity_) {
-      if (capacity_ > std::numeric_limits<size_t>::max() / 2 ||
-          !grow(capacity_ == 0 ? 1 : capacity_ * 2)) {
+      if (capacity_ > std::numeric_limits<size_t>::max() / 2 || !grow(capacity_ == 0 ? 1 : capacity_ * 2)) {
         return false;
       }
     }

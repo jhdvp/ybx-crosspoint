@@ -82,8 +82,7 @@ syncEngine::Pull syncEngine::pull(const std::string& bookPath, const bool smartS
 
   pull.result = KOReaderSyncClient::getProgress(pull.documentHash, pull.remote);
   pull.httpCode = KOReaderSyncClient::lastHttpCode;
-  LOG_DBG("SYNC", "Remote progress: result=%d http=%d doc=%s", pull.result, pull.httpCode,
-          pull.documentHash.c_str());
+  LOG_DBG("SYNC", "Remote progress: result=%d http=%d doc=%s", pull.result, pull.httpCode, pull.documentHash.c_str());
 
   if (smartSync) {
     // The same book may have been synced under the other match method by another device.

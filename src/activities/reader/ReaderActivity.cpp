@@ -203,8 +203,8 @@ void ReaderActivity::flushReaderSession() {
     const bool binaryMatch = KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::BINARY;
     const std::string syncDocument =
         binaryMatch ? KOReaderDocumentId::calculate(bookPath) : KOReaderDocumentId::calculateFromFilename(bookPath);
-    if (!readingSessionLog::append(syncDocument, bookPath, getBookTitle(), summary.startEpoch,
-                                   summary.durationSeconds, summary.startProgressBp, summary.endProgressBp)) {
+    if (!readingSessionLog::append(syncDocument, bookPath, getBookTitle(), summary.startEpoch, summary.durationSeconds,
+                                   summary.startProgressBp, summary.endProgressBp)) {
       LOG_ERR("READER", "reading session sync history not updated");
     }
     if (pluginevents::anySubscriber(pluginevents::Event::ReaderSession)) {

@@ -203,8 +203,7 @@ void Plan::buildFilters(const Face& face) {
     for (const PlannedLookup& lookup : lookups[t]) subtables += Face::subtableCount(face.lookup(t, lookup.index));
     const uint64_t bytes = (lookups[t].size() + subtables) * DIGEST_BYTES + lookups[t].size() * sizeof(uint32_t);
     if (bytes > UINT32_MAX || !heapAvailable(static_cast<size_t>(bytes))) continue;
-    if (!lookupDigests_[t].resize(lookups[t].size() * DIGEST_BYTES) ||
-        !subtableStarts_[t].reserve(lookups[t].size()) ||
+    if (!lookupDigests_[t].resize(lookups[t].size() * DIGEST_BYTES) || !subtableStarts_[t].reserve(lookups[t].size()) ||
         !subtableDigests_[t].reserve(static_cast<size_t>(subtables) * DIGEST_BYTES)) {
       lookupDigests_[t].clear();
       subtableStarts_[t].clear();

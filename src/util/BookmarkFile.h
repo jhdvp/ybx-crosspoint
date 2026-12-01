@@ -13,13 +13,13 @@ namespace BookmarkFile {
 // empty bookmark file yields an empty list and returns false.
 // Sync bookkeeping stored beside the bookmarks.
 struct DeletionScope {
-  std::string account;           // account and document these deletions belong to
+  std::string account;            // account and document these deletions belong to
   std::vector<uint64_t> deleted;  // sync ids removed before the scope changed
 };
 
 struct SyncState {
-  std::vector<uint64_t> deleted;  // sync ids of removed bookmarks the server has not been told about
-  std::string account;            // account the synced flags and deletions belong to
+  std::vector<uint64_t> deleted;       // sync ids of removed bookmarks the server has not been told about
+  std::string account;                 // account the synced flags and deletions belong to
   std::vector<DeletionScope> pending;  // deletions retained for other accounts or documents
 };
 

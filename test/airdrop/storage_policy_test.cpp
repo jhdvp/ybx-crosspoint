@@ -1,10 +1,11 @@
 // test/airdrop/storage_policy_test.cpp
-#include "network/AirDropStorage.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
+
+#include "network/AirDropStorage.h"
 
 namespace {
 

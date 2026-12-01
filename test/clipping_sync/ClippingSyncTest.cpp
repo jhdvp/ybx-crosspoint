@@ -5,9 +5,7 @@
 #include <KOReaderCredentialStore.h>
 #include <SecureHttpClient.h>
 #include <strings.h>
-#include <strings.h>
 
-#include <algorithm>
 #include <algorithm>
 #include <cassert>
 #include <cstdio>

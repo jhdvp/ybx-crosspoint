@@ -1,9 +1,9 @@
-#include "network/AirDropConsent.h"
-
 #include <cassert>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+
+#include "network/AirDropConsent.h"
 
 int main() {
   AdAskInfo request;
@@ -53,7 +53,9 @@ int main() {
 
   std::strcpy(request.files[1].filename, "bad\nname.epub");
   assert(!airdropValidateRequest(request));
-  std::strcpy(request.files[1].filename, "bad\x7f" "name.epub");
+  std::strcpy(request.files[1].filename,
+              "bad\x7f"
+              "name.epub");
   assert(!airdropValidateRequest(request));
   std::strcpy(request.files[1].filename, "second.txt");
 

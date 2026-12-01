@@ -122,7 +122,8 @@ class FeatureBuilder {
     constexpr size_t MAX_FEATURES = 64;
     constexpr size_t MAX_GSUB_PAUSES = 32;
     constexpr size_t MAX_GPOS_PAUSES = 8;
-    const size_t bytes = MAX_FEATURES * sizeof(Info) + MAX_GSUB_PAUSES * sizeof(Pause) + MAX_GPOS_PAUSES * sizeof(Pause);
+    const size_t bytes =
+        MAX_FEATURES * sizeof(Info) + MAX_GSUB_PAUSES * sizeof(Pause) + MAX_GPOS_PAUSES * sizeof(Pause);
     if (!heapAvailable(bytes)) return false;
     return infos.reserve(MAX_FEATURES) && pauses[GSUB].reserve(MAX_GSUB_PAUSES) &&
            pauses[GPOS].reserve(MAX_GPOS_PAUSES);

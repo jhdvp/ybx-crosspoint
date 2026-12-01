@@ -1,7 +1,8 @@
 // test/airdrop/import_router_test.cpp
-#include "network/AirDropImportRouter.h"
 #include <cassert>
 #include <cstring>
+
+#include "network/AirDropImportRouter.h"
 
 int main() {
   AirDropFileKind kind;

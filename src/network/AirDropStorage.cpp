@@ -19,9 +19,7 @@ constexpr uint64_t MAX_TEXT_BYTES = 30u * 1024u * 1024u;
 constexpr char STAGING_PREFIX[] = ".incoming-airdrop-";
 constexpr char STAGING_SUFFIX[] = ".part";
 
-char asciiLower(char c) {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-}
+char asciiLower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; }
 
 bool extensionIs(const char* name, const char* expected) {
   const char* extension = std::strrchr(name, '.');
@@ -57,10 +55,9 @@ bool preflightBmp(const char* path) {
   if (!file || !file.seekSet(22)) return false;
   uint8_t rawHeightBytes[4];
   if (file.read(rawHeightBytes, sizeof(rawHeightBytes)) != static_cast<int>(sizeof(rawHeightBytes))) return false;
-  const uint32_t rawHeight = static_cast<uint32_t>(rawHeightBytes[0]) |
-                             (static_cast<uint32_t>(rawHeightBytes[1]) << 8) |
-                             (static_cast<uint32_t>(rawHeightBytes[2]) << 16) |
-                             (static_cast<uint32_t>(rawHeightBytes[3]) << 24);
+  const uint32_t rawHeight =
+      static_cast<uint32_t>(rawHeightBytes[0]) | (static_cast<uint32_t>(rawHeightBytes[1]) << 8) |
+      (static_cast<uint32_t>(rawHeightBytes[2]) << 16) | (static_cast<uint32_t>(rawHeightBytes[3]) << 24);
   if (rawHeight == 0x80000000u || !file.seekSet(0)) return false;
   Bitmap bitmap(file, false);
   return bitmap.parseHeaders() == BmpReaderError::Ok;
@@ -166,8 +163,7 @@ bool airdropCommitStaged(const AirDropImportPaths& paths, HalFile& output, uint3
   }
 
   const char* basename = std::strrchr(paths.destination, '/');
-  if (basename == nullptr || basename[1] == '\0' ||
-      !airdropFormatPreflight(basename + 1, paths.staging)) {
+  if (basename == nullptr || basename[1] == '\0' || !airdropFormatPreflight(basename + 1, paths.staging)) {
     Storage.remove(paths.staging);
     return false;
   }
