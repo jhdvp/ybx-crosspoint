@@ -253,7 +253,9 @@ std::string httpFailureDetail(const int status, const String& body) {
   // answer may hold KBs) and never cut a UTF-8 sequence.
   constexpr size_t MAX_REASON = 120;
   size_t len = strnlen(reason, MAX_REASON + 1);
-  if (len > MAX_REASON) {
+  // "==" also needs the walk: a server can put a continuation byte where the cap
+  // lands, and one stray half-character is enough to mojibake the popup.
+  if (len >= MAX_REASON) {
     len = MAX_REASON;
     while (len > 0 && (static_cast<unsigned char>(reason[len]) & 0xC0) == 0x80) len--;
   }

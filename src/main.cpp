@@ -49,7 +49,6 @@
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "network/AirDropBuildConfig.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
@@ -151,7 +150,10 @@ enum class BootResume : uint8_t {
 static bool deepSleepInProgress = false;
 // An aborted sleep is level-triggered: the inactivity clock stays expired, so
 // without this the next loop would re-render the sleep screen and rewrite SD.
+// A dying card contact must not repeat the whole radio-and-refresh sequence
+// every minute, so each abort grows the gap up to the last tier.
 static unsigned long sleepRetryBlockedUntil = 0;
+static uint8_t sleepAbortCount = 0;
 #if !FREEINK_DEVICE_EEGO_A4
 static unsigned long lastInputTime = 0;
 #endif
@@ -645,10 +647,22 @@ void enterDeepSleep(bool fromTimeout = false) {
   if (!prepareStorageForSleep()) {
     deepSleepInProgress = false;
     if (bluetoothStopped) bleturner::begin(pageturner::host, SETTINGS.ble);
-    sleepRetryBlockedUntil = millis() + 60000;
+    static constexpr uint32_t kSleepRetryBackoffMs[] = {60000, 300000, 1800000};
+    const uint8_t tier = sleepAbortCount < 3 ? sleepAbortCount : 2;
+    sleepAbortCount = static_cast<uint8_t>(sleepAbortCount + 1);
+    sleepRetryBlockedUntil = millis() + kSleepRetryBackoffMs[tier];
+    // The light-off above belongs to a committed sleep. Left awake against the
+    // saved preference, the reader is simply dark.
+    if (Frontlight.present() && !Frontlight.isOn() && SETTINGS.frontlightOn != 0) Frontlight.setOn(true);
     // Awake on the sleep screen, so park the panel the way an idle screen does.
     RenderLock idleLock(RenderLock::Mode::Try);
     if (idleLock.ownsLock()) display.controllerIdle();
+    if (!sdRecoveryBootMode) {
+      // The sleep screen renders nothing and takes no input, so a stranded device
+      // has no way back on boards without a home gesture. Say why, then return.
+      GUI.drawPopup(renderer, tr(STR_SLEEP_SAVE_FAILED));
+      activityManager.goHome();
+    }
     return;
   }
   halTiltSensor.deepSleep();
@@ -1149,6 +1163,8 @@ void loop() {
 #if !FREEINK_DEVICE_EEGO_A4
   if (userInput) lastInputTime = millis();
 #endif
+  // Input means the card may be seated again, so a fresh abort starts the backoff over.
+  if (userInput) sleepAbortCount = 0;
   idleDisplayWhileAwake();
   if (userInput || activityManager.preventAutoSleep()) {
     lastActivityTime = millis();         // Reset inactivity timer
@@ -1198,7 +1214,8 @@ void loop() {
       CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE;
 
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
-  if (sleepTimeoutMs > 0 && millis() >= sleepRetryBlockedUntil && millis() - lastActivityTime >= sleepTimeoutMs) {
+  if (sleepTimeoutMs > 0 && static_cast<int32_t>(millis() - sleepRetryBlockedUntil) >= 0 &&
+      millis() - lastActivityTime >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
     enterDeepSleep(true);
     // This should never be hit as `enterDeepSleep` calls esp_deep_sleep_start

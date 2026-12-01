@@ -204,7 +204,11 @@ bool HalStorage::replaceUserFile(const char* tmpPath, const char* path) {
     LOG_ERR("STORAGE", "Could not build backup path for %s", path);
     return false;
   }
-  if (SDCard.exists(backup.c_str())) {
+  // A sidecar beside a live file belongs to the app (clippings, notes, queue) and
+  // is never ours to consume. A sidecar with no live file can only be our own
+  // interrupted publish, so it must reach replaceFile() to be healed; refusing it
+  // here would make that path permanently unwritable.
+  if (SDCard.exists(backup.c_str()) && SDCard.exists(path)) {
     LOG_ERR("STORAGE", "Refusing to replace %s while %s exists", path, backup.c_str());
     return false;
   }

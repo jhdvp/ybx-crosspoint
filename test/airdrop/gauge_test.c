@@ -16,6 +16,18 @@ static void check(int32_t d) {
   ga_rotate(&gauge, d);
   assert(!memcmp(gauge.hist, expected, sizeof(expected)));
 }
+/* ga_eval feeds sv from ga_wrap, so the domain is (-AWC/2, AWC/2]. The anchor step
+   must keep the previous arithmetic-shift result on that whole domain. */
+static void check_anchor_step(void) {
+  const int32_t half = (int32_t)(GA_AWC / 2u);
+  for (int32_t v = -half; v <= half; v++) {
+    if (ga_anchor_step(v) != (v >> GA_ANCH_SH)) {
+      printf("ga_anchor_step(%d) = %d, expected %d\n", v, ga_anchor_step(v), v >> GA_ANCH_SH);
+      assert(0);
+    }
+  }
+}
+
 int main(void) {
   for (int shift = 0; shift < GA_NB; shift++) {
     check(shift * GA_BIN);
@@ -24,5 +36,6 @@ int main(void) {
   }
   check(INT_MIN);
   check(INT_MAX);
-  puts("Gauge rotation: all shifts and signed boundary offsets passed");
+  check_anchor_step();
+  puts("Gauge rotation: all shifts, signed boundary offsets and anchor steps passed");
 }

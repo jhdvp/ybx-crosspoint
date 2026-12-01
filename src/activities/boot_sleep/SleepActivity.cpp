@@ -729,21 +729,23 @@ void SleepActivity::onEnter() {
     return renderTransparentCustomSleepScreen();
   }
 
-  // Show popup with reader orientation only when going to sleep from reader
-  if (APP_STATE.lastSleepFromReader) {
-    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-  } else {
-    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-  }
-
   // Every full-screen mode below replaces the whole screen. One clean straight
   // to the new image leaves the old screen visible, so clean to white first
   // (BLANK is that clean). Transparent modes returned above without this clean.
   if (!transparentSleep && SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::BLANK) {
     renderer.clearScreen();
     renderer.displayBuffer(kSleepClean);
+  }
+
+  // Show popup with reader orientation only when going to sleep from reader.
+  // After the clean above: drawn before it, the message is erased by that pass and
+  // every sleep entry costs a third full waveform to say something nobody sees.
+  if (APP_STATE.lastSleepFromReader) {
+    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+  } else {
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
   }
 
   switch (SETTINGS.sleepScreen) {

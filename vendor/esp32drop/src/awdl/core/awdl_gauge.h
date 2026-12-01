@@ -119,6 +119,10 @@ static inline int32_t ga_wrap(int32_t x) { /* to (-AWC/2, AWC/2] */
   return (u > GA_AWC / 2u) ? (int32_t)u - (int32_t)GA_AWC : (int32_t)u;
 }
 static inline int32_t ga_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static inline int32_t ga_anchor_step(int32_t v) {
+  const int32_t divisor = 1 << GA_ANCH_SH;
+  return v >= 0 ? v / divisor : -(((-v) + divisor - 1) / divisor);
+}
 /* Histogram indexing MUST normalise into uint32 before shifting: the correction
    paths legitimately pass negative offsets, and `off / BIN % NB` on a signed int
    truncates toward zero and yields a negative index. */
@@ -330,7 +334,7 @@ static void ga_eval(ga_t* g, uint32_t rx) {
   if (sv < GA_JUMP_MIN && sv > -GA_JUMP_MIN) g->disc = 0;
   int acq = ((uint32_t)(rx - g->t_lock) < GA_ANCHOR_US);
   int32_t lim = acq ? GA_STEP_ACQ : GA_STEP_TRK;
-  int32_t step = ga_clamp(sv >> GA_ANCH_SH, -lim, lim);
+  int32_t step = ga_clamp(ga_anchor_step(sv), -lim, lim);
   int32_t applied;
   if (acq) {
     ga_shift(g, step);

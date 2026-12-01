@@ -31,6 +31,7 @@ class AirDropActivity final : public Activity {
   uint32_t nextFileIndex = 0;
   bool radioStarted = false, receiverStarted = false, leaving = false, popupNeedsUpdate = false;
   uint32_t startedAt = 0, lastStats = 0, observedErrors = 0;
+  uint32_t lastTransferActivity = 0;
   OptionPopup popup;
   AdStatus stats{};
   uint32_t observedLimitRejections = 0;

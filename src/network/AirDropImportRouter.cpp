@@ -1,3 +1,5 @@
+#if defined(CROSSPOINT_AIRDROP) && CROSSPOINT_AIRDROP
+
 #include "network/AirDropImportRouter.h"
 
 #include <algorithm>
@@ -15,20 +17,14 @@ struct ExtensionKind {
 };
 
 constexpr ExtensionKind EXTENSIONS[] = {
-    {".epub", AirDropFileKind::Book},
-    {".txt", AirDropFileKind::Book},
-    {".md", AirDropFileKind::Book},
-    {".xtc", AirDropFileKind::Book},
-    {".xtch", AirDropFileKind::Book},
-    {".bmp", AirDropFileKind::SleepImage},
-    {".png", AirDropFileKind::SleepImage},
-    {".jpg", AirDropFileKind::SleepImage},
+    {".epub", AirDropFileKind::Book},       {".txt", AirDropFileKind::Book},
+    {".md", AirDropFileKind::Book},         {".xtc", AirDropFileKind::Book},
+    {".xtch", AirDropFileKind::Book},       {".bmp", AirDropFileKind::SleepImage},
+    {".png", AirDropFileKind::SleepImage},  {".jpg", AirDropFileKind::SleepImage},
     {".jpeg", AirDropFileKind::SleepImage},
 };
 
-char asciiLower(char c) {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-}
+char asciiLower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; }
 
 bool extensionEquals(const char* extension, const char* expected) {
   while (*extension != '\0' && *expected != '\0') {
@@ -76,10 +72,9 @@ bool airdropClassifyFile(const char* name, AirDropFileKind& kind) {
     return false;
   }
 
-  const auto match = std::find_if(std::begin(EXTENSIONS), std::end(EXTENSIONS),
-                                  [extension](const ExtensionKind& candidate) {
-                                    return extensionEquals(extension, candidate.extension);
-                                  });
+  const auto match = std::find_if(
+      std::begin(EXTENSIONS), std::end(EXTENSIONS),
+      [extension](const ExtensionKind& candidate) { return extensionEquals(extension, candidate.extension); });
   if (match != std::end(EXTENSIONS)) {
     kind = match->kind;
     return true;
@@ -120,3 +115,5 @@ bool airdropBuildImportPaths(const char* name, unsigned collision, AirDropImport
   written = std::snprintf(paths.staging, sizeof(paths.staging), "%s/.incoming-airdrop-%u.part", root, collision);
   return snprintfFits(written, sizeof(paths.staging));
 }
+
+#endif

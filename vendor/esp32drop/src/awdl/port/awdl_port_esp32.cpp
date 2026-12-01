@@ -55,6 +55,7 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -1723,8 +1724,10 @@ static esp_err_t wifi_probe_init(void) {
    * hardware ACK engine. The promiscuous callback still sees and passes them to lwIP,
    * which hides the mismatch functionally, but the peer receives no 802.11 ACK and
    * retries every inbound TCP frame. Set it while the AP interface is still disabled,
-   * as esp_wifi_set_mac requires; wifi_start below enables it. */
-  if ((e = esp_wifi_get_mac(WIFI_IF_AP, g_awdl_mac)) != ESP_OK) return e;
+   * as esp_wifi_set_mac requires; wifi_start below enables it.
+   * The address is random per session: deriving it from the factory MAC would publish
+   * a permanent hardware identifier in mDNS, the AWDL peer id and the link-local AAAA. */
+  esp_fill_random(g_awdl_mac, sizeof(g_awdl_mac));
   g_awdl_mac[0] = (g_awdl_mac[0] | 0x02) & 0xfe;
   if ((e = esp_wifi_set_mac(WIFI_IF_AP, g_awdl_mac)) != ESP_OK) return e;
   wifi_config_t ap = {};

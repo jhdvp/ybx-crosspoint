@@ -67,7 +67,7 @@ static struct AwdlSrc* awdl_src_row(struct AwdlSrcTable* t, const uint8_t* mac, 
     }
   }
   struct AwdlSrc* s = &t->row[(free_i >= 0) ? free_i : stalest];
-  memset(s, 0, sizeof *s);
+  *s = (struct AwdlSrc){0};
   s->used = true;
   memcpy(s->mac, mac, 6);
   s->last_ms = now_ms;

@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess, tempfile
+# Exercise the real mailbox/poll slices; code outside those slices is host-stubbed.
 r=Path(__file__).resolve().parents[2]
 s=(r/'vendor/esp32drop/src/airdrop/port/ad_port_esp32.cpp').read_text()
 mail=s[s.index('enum class StreamSlot'):s.index('// ---- /Upload receive + decode')]

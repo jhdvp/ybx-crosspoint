@@ -18,6 +18,7 @@ def main():
             "stream_test.cpp",
             "gauge_test.c",
             "ack_test.c",
+            "request_path_test.c",
             "import_router_test.cpp",
             "consent_test.cpp",
             "storage_policy_test.cpp",
@@ -28,9 +29,11 @@ def main():
             sources = [str(HERE / name)]
             if name == "memory_guard_test.cpp":
                 sources += ["-I", str(HERE.parent.parent / "src"),
+                            "-DCROSSPOINT_AIRDROP=1",
                             str(HERE.parent.parent / "src/network/AirDropMemoryGuard.cpp")]
             elif name == "import_router_test.cpp":
                 sources += ["-I", str(HERE.parent.parent / "src"),
+                            "-DCROSSPOINT_AIRDROP=1",
                             str(HERE.parent.parent / "src/network/AirDropImportRouter.cpp")]
             elif name == "consent_test.cpp":
                 sources += ["-I", str(HERE.parent.parent / "src"),
@@ -50,7 +53,7 @@ def main():
                            "-fsanitize=address,undefined", "-fno-omit-frame-pointer"] + sources +
                            ["-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
-        for name in ("ask_test.py", "mailbox_test.py", "content_length_test.py", "identity_test.py", "approval_test.py"):
+        for name in ("ask_test.py", "mailbox_test.py", "content_length_test.py", "identity_test.py", "approval_test.py", "port_policy_test.py", "activity_timeout_test.py"):
             subprocess.run([sys.executable, str(HERE / name)], check=True)
 
 

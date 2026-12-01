@@ -103,15 +103,63 @@ while the AirDrop activity is active.
   radio reliability, transfer speed, heap recovery, or panel behaviour on
   hardware. Those checks remain required before release.
 
+## Identity and privacy
+
+- The TLS certificate and key are generated at build time by
+  `scripts/generate_airdrop_identity.py` into ignored files. They are a throwaway,
+  self-signed P-256 pair for one build, not a device identity: nothing pins them,
+  and the iPhone is not asked to trust them (`WOLFSSL_VERIFY_NONE` for Everyone
+  mode). Rebuilding produces a different pair.
+- No key material is committed. `vendor/esp32drop/src/airdrop/core/airdrop_cert.h`
+  is generated output and is git-ignored.
+- The listener accepts exactly one cipher: `ECDHE-ECDSA-AES128-GCM-SHA256`. TLS 1.3
+  server support stays compiled out by `scripts/patch_wolfssl.py`.
+- The AWDL interface uses a locally administered address drawn from
+  `esp_random()` at each session start, so the receiver does not broadcast a
+  fixed per-device identifier. The advertised name comes from the board profile
+  and changes only with a rebuild.
+- Discovery replies are rate limited to one per 50 ms in total (the budget is
+  global, not per client), so a query flood cannot occupy the UI core beyond that
+  budget.
+
+## Accepted radio-path residuals
+
+These three are known and deliberate; none of them is observable in a host test, so
+each needs a hardware result before `CROSSPOINT_AIRDROP` is enabled for a release.
+
+- `handle_sync()` keeps `g_mux` held across the gauge update and the
+  double-precision PLL step. The work inside the window is bounded — one row scan
+  plus a fixed set of emulated-double operations, i.e. microseconds — and losing it
+  costs a dropped AWDL sync frame that the gauge re-locks from, so the lock is not
+  split here. Splitting it would give the gauge and the PLL separate owners, which
+  is a change to be made against measured frame-path timings, not against a
+  reading of the code.
+- `ad_respond()` fills a fixed file-scope frame buffer and `build_mdns_ip6()` takes
+  no capacity argument. Safe while the record layout is the fixed 12-record
+  announcement and the only caller is the single `awdl_proc` task; any second caller
+  or a longer identity string must pass `sizeof` down first.
+- If `ad_end()` or `awdl_end()` reports failure, `stop()` restarts the device,
+  because `wifi_probe_init` reprograms the global radio (MAC, hidden AP, power
+  saving, promiscuous RX, the singleton TX callback) and no in-place unwind can be
+  trusted to restore it. The phase machine itself is idempotent; the restart is the
+  last resort, and it is radio-state dependent, so it wants a field report.
+
+- Consent is per transfer and single-use, bound to the requesting peer. An
+  accepted upload that does not start within 90 seconds releases the approval,
+  and a transfer abandoned for 30 seconds returns the screen to its waiting
+  state instead of holding the radio and the approval open.
+- Received files are staged, validated and committed one at a time; the
+  diagnostic log holds counters only, never file contents or peer addresses.
+
 ## Verification
 
 Run the host checks and compile both AirDrop profiles plus the default build:
 
 ```bash
-python3 test/airdrop_build_config/run.py
 python3 scripts/gen_i18n.py lib/I18n/translations lib/I18n/
-python3 test/airdrop/run.py
-ctest --test-dir build/host-tests -R '^airdrop$' --output-on-failure
+cmake -S test -B build/test && cmake --build build/test -j4
+ctest --test-dir build/test -R 'airdrop' --output-on-failure
+python3 test/airdrop/tls_test.py --wolfssl-source .pio/libdeps/x4pro-airdrop-preview/Arduino-wolfSSL/src
 "$HOME/.platformio/penv/bin/pio" run -e x4pro-airdrop-measure
 "$HOME/.platformio/penv/bin/pio" run -e x4pro-airdrop-preview
 "$HOME/.platformio/penv/bin/pio" run -e default

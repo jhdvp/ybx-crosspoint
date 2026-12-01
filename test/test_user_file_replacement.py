@@ -8,7 +8,10 @@ body = source.split("bool HalStorage::replaceUserFile(", 1)[1].split("bool HalSt
 assert 'String(path) + ".bak"' in body
 assert "backup.length() != pathLength + 4" in body
 assert body.index('String(path) + ".bak"') < body.index("SDCard.exists")
-assert "SDCard.exists" in body
+# Only an ambiguous sidecar (live file plus backup) is refused. A lone leftover
+# from an interrupted publish has to reach replaceFile(), whose recovery heals it;
+# refusing it would make that path permanently unwritable.
+assert "SDCard.exists(backup.c_str()) && SDCard.exists(path)" in body
 
 for relative in (
     "src/network/WebDAVHandler.cpp",

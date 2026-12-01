@@ -46,10 +46,19 @@ The compact receiver removes the unused census, plist writers and write-only
 AWDL diagnostics. The receive histogram still controls channel timing. Gauge
 histogram rotation is in place and needs no permanent scratch buffer.
 
-`scripts/generate_airdrop_identity.py` runs before compilation and creates the
-ignored `ad_identity.h` from the fixed X4 Pro/X4C receiver identities. Changing
-the advertised name requires rebuilding firmware. Incoming filenames and
-metadata still use the existing parser.
+`scripts/generate_airdrop_identity.py` runs before compilation. It creates the
+ignored `ad_identity.h` from the fixed X4 Pro/X4C receiver identities, and the
+ignored `airdrop_cert.h` from a freshly generated self-signed P-256 keypair when
+no certificate header exists yet. No key material is committed; each build
+machine gets its own throwaway pair, and changing the advertised name requires
+rebuilding firmware. Incoming filenames and metadata still use the existing
+parser.
+
+The port layer adds three privacy and cost limits on top of upstream: the TLS
+listener accepts only `ECDHE-ECDSA-AES128-GCM-SHA256`, the AWDL interface takes a
+locally administered random MAC at each session start instead of a fixed one, and
+mDNS answers are rate limited to one per 50 ms per client because each reply
+costs 3.4-7.4 ms on the UI core.
 
 `scripts/patch_wolfssl.py` excludes TLS 1.3 server branches in the pinned
 `tls13.c`, leaving TLS 1.2 reception and TLS 1.3 client support enabled. It checks

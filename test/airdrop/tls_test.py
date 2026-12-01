@@ -9,6 +9,7 @@ This checks TLS compatibility, not ESP32 memory use or AWDL interoperability.
 from pathlib import Path
 import argparse
 import concurrent.futures
+import importlib.util
 import socket
 import ssl
 import struct
@@ -130,6 +131,12 @@ int main() {
 flags = ['-DWOLFSSL_USER_SETTINGS', '-DWOLFSSL_OPTIONS_H', '-DWOLFSSL_CLIENT_EXAMPLE', '-DCROSSPOINT_AIRDROP=1', '-DCROSSPOINT_TLS12_SERVER_ONLY', '-DHAVE_SERVER_RENEGOTIATION_INFO', '-DWOLFSSL_TLS13', '-DWOLFSSL_HAVE_SP_ECC', '-DWOLFSSL_SP_SMALL', '-DHAVE_CURVE25519', '-DHAVE_SNI', '-DWOLFSSL_KEY_GEN', '-DWC_RC2']
 with tempfile.TemporaryDirectory(prefix='crosspoint-tls-') as directory:
     root = Path(directory)
+    spec = importlib.util.spec_from_file_location('generate_airdrop_identity', repo / 'scripts/generate_airdrop_identity.py')
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    cert_header = root / 'airdrop/core/airdrop_cert.h'
+    cert_header.parent.mkdir(parents=True)
+    cert_header.write_text(generator.generate_cert())
     files = list((lib / 'src').glob('*.c')) + list((lib / 'wolfcrypt/src').glob('*.c'))
 
     def build(path):
@@ -141,7 +148,7 @@ with tempfile.TemporaryDirectory(prefix='crosspoint-tls-') as directory:
     subprocess.run(['ar', 'rcs', str(root / 'libwolfssl.a'), *objects], check=True)
     source = root / 'adapter_test.cpp'
     source.write_text(prefix + s[a:b] + main)
-    subprocess.run(['c++', '-std=c++17', '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(source), str(root / 'libwolfssl.a'), '-o', str(root / 'adapter_test')], check=True)
+    subprocess.run(['c++', '-std=c++17', '-I' + str(root), '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(source), str(root / 'libwolfssl.a'), '-o', str(root / 'adapter_test')], check=True)
     p = subprocess.Popen([str(root / 'adapter_test')], stdout=subprocess.PIPE, text=True)
     try:
         import select
@@ -239,7 +246,7 @@ int main(int argc, char** argv) {
 }
 ''')
     executable = root / 'client_test'
-    subprocess.run(['cc', '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(client), str(root / 'libwolfssl.a'), '-o', str(executable)], check=True)
+    subprocess.run(['cc', '-I' + str(root), '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(client), str(root / 'libwolfssl.a'), '-o', str(executable)], check=True)
     cert, key = root / 'cert.pem', root / 'key.pem'
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-pkeyopt', 'ec_param_enc:named_curve', '-nodes', '-keyout', str(key), '-out', str(cert), '-subj', '/CN=localhost', '-days', '1'], check=True, capture_output=True)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

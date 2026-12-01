@@ -1,10 +1,10 @@
-#include "network/AirDropMemoryGuard.h"
-
 #include <atomic>
 #include <cassert>
 #include <cstdint>
 #include <limits>
 #include <thread>
+
+#include "network/AirDropMemoryGuard.h"
 
 namespace {
 constexpr uint32_t kQueueCapacity = 32;
@@ -19,6 +19,25 @@ void assertSampleMatchesSequence(const AirDropMemorySnapshot& snapshot, uint32_t
   assert(snapshot.internalLargest == static_cast<size_t>(sequence ^ 0xA5A5A5A5u));
   assert(snapshot.psramFree == static_cast<size_t>(sequence + 0x5A5A5A5Au));
   assert(snapshot.psramLargest == static_cast<size_t>(~sequence));
+}
+
+void testPlaceholderLimits() {
+  const AirDropMemorySnapshot healthy{16 * 1024 * 1024, 12 * 1024 * 1024, 8 * 1024 * 1024, 4 * 1024 * 1024};
+  const AirDropMemoryLimits measured{64 * 1024, 32 * 1024, 1024 * 1024, 512 * 1024};
+  assert(airdropMemoryAllowsStart(healthy, measured));
+  assert(airdropMemoryAllowsUpload(healthy, measured));
+
+  // The error screen chooses its wording from kAirDropLimitsUnmeasured, so the flag has to
+  // describe the shipped limits rather than a snapshot.
+  const bool placeholders = kAirDropPreviewMemoryLimits.minInternalFree == std::numeric_limits<size_t>::max() &&
+                            kAirDropPreviewMemoryLimits.minInternalLargest == std::numeric_limits<size_t>::max() &&
+                            kAirDropPreviewMemoryLimits.minPsramFree == std::numeric_limits<size_t>::max() &&
+                            kAirDropPreviewMemoryLimits.minPsramLargest == std::numeric_limits<size_t>::max();
+  assert(placeholders == kAirDropLimitsUnmeasured);
+  if (placeholders) {
+    assert(!airdropMemoryAllowsStart(healthy, kAirDropPreviewMemoryLimits));
+    assert(!airdropMemoryAllowsUpload(healthy, kAirDropPreviewMemoryLimits));
+  }
 }
 
 void testMemoryLimits() {

@@ -25,6 +25,11 @@
 
 #include "ad_http.h"
 
+static inline bool http_reqline_is(const char* reqline, const char* path) {
+  const size_t n = strlen(path);
+  return strncmp(reqline, path, n) == 0 && (reqline[n] == ' ' || reqline[n] == '?');
+}
+
 #define HTTP_REQUEST_HEADER_DEADLINE_MS 10000u
 #define HTTP_REQUEST_LINE_BYTES_MAX 128u
 #define HTTP_HEADER_COUNT_MAX 64u
@@ -271,9 +276,9 @@ static void serve_http_run(struct HttpServe* sv) {
       break;
     }
     sv->set_timeout(r, 3000);  // headers + body: bounded too
-    bool is_disc = (strncmp(reqline, "POST /Discover", 14) == 0);
-    bool is_ask = (strncmp(reqline, "POST /Ask", 9) == 0);
-    bool is_up = (strncmp(reqline, "POST /Upload", 12) == 0);
+    bool is_disc = http_reqline_is(reqline, "POST /Discover");
+    bool is_ask = http_reqline_is(reqline, "POST /Ask");
+    bool is_up = http_reqline_is(reqline, "POST /Upload");
 
     int clen = 0;
     bool chunked = false, expect100 = false;

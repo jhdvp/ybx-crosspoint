@@ -229,6 +229,7 @@ bool AirDropActivity::answerRequest(bool accept) {
     savedPath[0] = '\0';
   }
   state = accept ? State::Receiving : State::Waiting;
+  lastTransferActivity = accept ? millis() : 0;
   lastProgressDraw = millis();
   popupNeedsUpdate = true;
   return true;
@@ -273,9 +274,12 @@ void AirDropActivity::showState() {
       body = statusLine;
       break;
     case State::Error:
+      // Placeholder limits reject every snapshot, so a denial there describes the build,
+      // not this device's memory.
       snprintf(statusLine, sizeof(statusLine), "%s\n%s\n%s",
-               memoryGuardDenied.load() ? tr(STR_AIRDROP_MEMORY) : tr(STR_AIRDROP_FAILED), resultLine,
-               diagnosticsFailed ? tr(STR_AIRDROP_LOG_UNAVAILABLE) : tr(STR_AIRDROP_LOG_HINT));
+               memoryGuardDenied.load() ? (kAirDropLimitsUnmeasured ? tr(STR_AIRDROP_DISABLED) : tr(STR_AIRDROP_MEMORY))
+                                        : tr(STR_AIRDROP_FAILED),
+               resultLine, diagnosticsFailed ? tr(STR_AIRDROP_LOG_UNAVAILABLE) : tr(STR_AIRDROP_LOG_HINT));
       body = statusLine;
       break;
   }
@@ -459,10 +463,10 @@ void AirDropActivity::recordDiagnostics(bool force) {
       "lock=%u mask=%04x drop=%lu q=%u flight=%u ackskip=%lu txdrop=%lu sdms=%lu\n",
       static_cast<unsigned long>(millis()), memoryPhase.load(), static_cast<unsigned>(state),
       static_cast<unsigned>(stats.awaiting_upload), static_cast<unsigned>(stats.upload_pending),
-      static_cast<unsigned long>(stats.rx_bytes), static_cast<unsigned long>(writtenSize),
-      memoryInternalFree.load(), memoryInternalLargest.load(), memoryPsramFree.load(), memoryPsramLargest.load(),
-      tcpListenStackMinFree, awdlProcStackMinFree, awdlCadStackMinFree, memoryGuardSamples.load(),
-      memoryGuardDenied.load() ? 1u : 0u, memoryGuardSequence, guardSamples.droppedCount(), stats.file_errmsg,
+      static_cast<unsigned long>(stats.rx_bytes), static_cast<unsigned long>(writtenSize), memoryInternalFree.load(),
+      memoryInternalLargest.load(), memoryPsramFree.load(), memoryPsramLargest.load(), tcpListenStackMinFree,
+      awdlProcStackMinFree, awdlCadStackMinFree, memoryGuardSamples.load(), memoryGuardDenied.load() ? 1u : 0u,
+      memoryGuardSequence, guardSamples.droppedCount(), stats.file_errmsg,
       static_cast<unsigned long>(stats.socket_rx_bytes), static_cast<unsigned long>(stats.tcp_accept),
       static_cast<unsigned long>(stats.tls_ok), static_cast<unsigned long>(stats.tls_failures), stats.last_tls_error,
       static_cast<unsigned long>(stats.ask_ok), static_cast<unsigned long>(stats.file_err),
@@ -514,6 +518,18 @@ void AirDropActivity::loop() {
         approvedRequest = AdAskInfo{};
         nextFileIndex = 0;
         state = State::TooLarge;
+      }
+      if (state == State::Receiving) {
+        if (stats.rx_active || ad_upload_pending()) {
+          lastTransferActivity = millis();
+        } else if (lastTransferActivity != 0 && millis() - lastTransferActivity >= 30000) {
+          // The sender can abandon the connection after consent; do not hold the radio and screen forever.
+          state = State::Waiting;
+          approvedRequest = AdAskInfo{};
+          nextFileIndex = 0;
+          lastTransferActivity = 0;
+          popupNeedsUpdate = true;
+        }
       }
       recordDiagnostics(state != before);
       if (state == State::Receiving && millis() - lastProgressDraw >= 10000) {

@@ -25,6 +25,14 @@ inline constexpr AirDropMemoryLimits kAirDropPreviewMemoryLimits{
     std::numeric_limits<size_t>::max(), std::numeric_limits<size_t>::max(), std::numeric_limits<size_t>::max(),
     std::numeric_limits<size_t>::max()};
 
+// While the limits are placeholders, a denial is a policy statement about an unfinished
+// build rather than a reading of this device's memory, and the UI has to say so.
+inline constexpr bool kAirDropLimitsUnmeasured =
+    kAirDropPreviewMemoryLimits.minInternalFree == std::numeric_limits<size_t>::max() &&
+    kAirDropPreviewMemoryLimits.minInternalLargest == std::numeric_limits<size_t>::max() &&
+    kAirDropPreviewMemoryLimits.minPsramFree == std::numeric_limits<size_t>::max() &&
+    kAirDropPreviewMemoryLimits.minPsramLargest == std::numeric_limits<size_t>::max();
+
 bool airdropMemoryAllowsStart(const AirDropMemorySnapshot& snapshot, const AirDropMemoryLimits& limits);
 bool airdropMemoryAllowsUpload(const AirDropMemorySnapshot& snapshot, const AirDropMemoryLimits& limits);
 

@@ -24,16 +24,24 @@ failure = enter.split("if (!prepareStorageForSleep())", 1)[1].split("halTiltSens
 assert "deepSleepInProgress = false" in failure
 assert "bleturner::begin" in failure
 
-# An aborted sleep leaves the device awake on the sleep screen, so the panel must
-# be parked like any idle screen and the level-triggered timeout must not fire the
-# same attempt again on the next loop.
-assert "sleepRetryBlockedUntil = millis() + 60000;" in failure
-assert "RenderLock idleLock(RenderLock::Mode::Try);" in failure
-assert "if (idleLock.ownsLock()) display.controllerIdle();" in failure
+# An aborted sleep leaves the device awake, so the attempt must be delayed on a
+# growing schedule and the user must get back a screen that renders and takes
+# input. The sleep screen has neither, and on a board without a home gesture the
+# stranded device can only be recovered by pulling the battery.
+assert "static constexpr uint32_t kSleepRetryBackoffMs[] = {60000, 300000, 1800000};" in failure
+assert "sleepRetryBlockedUntil = millis() + kSleepRetryBackoffMs[tier];" in failure
+assert "GUI.drawPopup(renderer, tr(STR_SLEEP_SAVE_FAILED));" in failure
+assert "activityManager.goHome();" in failure
+# A committed sleep turns the light off; an aborted one owes the user the saved
+# preference back, otherwise the reader is simply dark.
+assert "Frontlight.setOn(true)" in failure
 assert "static unsigned long sleepRetryBlockedUntil = 0;" in main
+assert "static uint8_t sleepAbortCount = 0;" in main
 timeout = [line for line in main.splitlines() if "sleepTimeoutMs > 0 &&" in line]
 assert len(timeout) == 1, timeout
-assert "millis() >= sleepRetryBlockedUntil" in timeout[0]
-assert "millis() - lastActivityTime >= sleepTimeoutMs" in timeout[0]
+gate = main.split("if (sleepTimeoutMs > 0", 1)[1].split(") {", 1)[0]
+# millis() rolls over every ~49.7 days; a plain >= comparison flips with it.
+assert "static_cast<int32_t>(millis() - sleepRetryBlockedUntil) >= 0" in gate
+assert "millis() - lastActivityTime >= sleepTimeoutMs" in gate
 
 print("Sleep storage sync integration: PASS")

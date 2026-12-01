@@ -45,13 +45,17 @@ def patch_user_settings(path: Path) -> None:
 
 TLS13_MARKER = "/* CrossPoint: TLS 1.2 server, TLS 1.3 client */"
 TLS13_SHA256 = "9e780a7defaca54422dd02cdfc4029bcc3062268c7430c48f04cb4376034e4ab"
+TLS13_PATCHED_SHA256 = "f6720b60d05ae4cbd00a92d0d656c844df4c8ca85908beac7028d8b447e0a190"
 
 
 def patch_tls13(path: Path) -> None:
     text = path.read_text()
+    digest = hashlib.sha256(text.encode()).hexdigest()
     if TLS13_MARKER in text:
+        if digest != TLS13_PATCHED_SHA256:
+            raise RuntimeError(f"Unrecognized patched wolfSSL tls13.c; review server-only patch: {path}")
         return
-    if hashlib.sha256(text.encode()).hexdigest() != TLS13_SHA256:
+    if digest != TLS13_SHA256:
         raise RuntimeError(f"Unrecognized wolfSSL tls13.c; review server-only patch: {path}")
     # Change conditional compilation only, after headers have defined shared structs.
     # Never define NO_WOLFSSL_SERVER locally: that can change the library ABI.

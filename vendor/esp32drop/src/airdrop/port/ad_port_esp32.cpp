@@ -495,6 +495,14 @@ static int build_mdns_ip6(uint8_t* frame) {
 
 /* The immediate reply, emitted on the frame task the instant a query is seen: one query
  * in, one reply out. */
+static constexpr uint32_t AD_MDNS_REPLY_INTERVAL_MS = 50;
+static uint32_t g_last_mdns_reply_ms = 0;
+static bool ad_mdns_reply_due() {
+  const uint32_t now = millis();
+  if (g_last_mdns_reply_ms != 0 && (uint32_t)(now - g_last_mdns_reply_ms) < AD_MDNS_REPLY_INTERVAL_MS) return false;
+  g_last_mdns_reply_ms = now == 0 ? 1 : now;
+  return true;
+}
 static void ad_respond(const uint8_t querier[6]) {
   /* Its own buffer, never shared with the announcement's: the announcement runs on the
      cadence task at priority 2 and this runs on the frame task at 3, so the frame task
@@ -564,6 +572,9 @@ static void ad_rx_tap(void*, const uint8_t src[6], const uint8_t* ip6, size_t ip
           g_notus++;
         } else if (ad_dnssd_known_answer_suppresses(dns, dns_len, &own)) {
           g_ka_suppress++;
+        } else if (!ad_mdns_reply_due()) {
+          // A reply costs 3.4-7.4 ms on the UI core; bound frame-path work under a query flood.
+          g_resp_err++;
         } else {
           ad_respond(src);
         }
@@ -730,6 +741,10 @@ static void airdrop_tls_init() {
   airdrop_tls_release();
   g_tlsconf = wolfSSL_CTX_new(wolfTLSv1_2_server_method());
   if (!g_tlsconf) return;
+  if (wolfSSL_CTX_set_cipher_list(g_tlsconf, "ECDHE-ECDSA-AES128-GCM-SHA256") != WOLFSSL_SUCCESS) {
+    airdrop_tls_release();
+    return;
+  }
   // Everyone-mode AirDrop uses a self-signed server certificate, without client authentication.
   wolfSSL_CTX_set_verify(g_tlsconf, WOLFSSL_VERIFY_NONE, nullptr);
   g_ec_crt_err =
@@ -1437,7 +1452,7 @@ static void tcp_listen_task(void*) {
       memset(&a, 0, sizeof(a));
       a.sin6_family = AF_INET6;
       a.sin6_port = htons(AIRDROP_PORT);  // in6addr_any
-      if (bind(ls, (struct sockaddr*)&a, sizeof(a)) != 0 || listen(ls, 8) != 0) {
+      if (bind(ls, reinterpret_cast<struct sockaddr*>(&a), sizeof(a)) != 0 || listen(ls, 8) != 0) {
         close(ls);
         ls = -1;
         g_listen_fd = -1;
@@ -1469,7 +1484,7 @@ static void tcp_listen_task(void*) {
     for (;;) {
       struct sockaddr_in6 c;
       socklen_t cl = sizeof(c);
-      int fd = accept(ls, (struct sockaddr*)&c, &cl);
+      int fd = accept(ls, reinterpret_cast<struct sockaddr*>(&c), &cl);
       if (fd < 0) break;
       int one = 1;
       setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));

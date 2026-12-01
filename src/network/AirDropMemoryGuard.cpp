@@ -1,3 +1,5 @@
+#if defined(CROSSPOINT_AIRDROP) && CROSSPOINT_AIRDROP
+
 #include "network/AirDropMemoryGuard.h"
 
 bool airdropMemoryAllowsStart(const AirDropMemorySnapshot& snapshot, const AirDropMemoryLimits& limits) {
@@ -46,3 +48,5 @@ void AirDropGuardSampleQueue::reset() {
   readIndex.store(0, std::memory_order_relaxed);
   dropped.store(0, std::memory_order_relaxed);
 }
+
+#endif
