@@ -105,3 +105,18 @@ which upstream commit is already inside the fork, and what was still open.
   header is generated per build by `scripts/generate_airdrop_identity.py` and ignored at
   `.gitignore:44`; `git rev-list --count HEAD -- <that path>` is 0 and no reachable object matches
   the key blob.
+- CI on the rebased branch (`8826efa5`) was red in five jobs for three unrelated reasons, and two of
+  them were this branch's own defects. `Build sticky` failed on a GitHub asset-download status `618`
+  while installing the platform, and is green on retry with no change — infrastructure. `unit-tests`
+  failed on `lib/EpdFont/TtfEpdFont.cpp:694: 'memcpy' was not declared in this scope`: the call
+  arrives from upstream `e2c02f2f`, the file included `<algorithm>` and `<iterator>` but no
+  `<cstring>`, and libc++ hides that while libstdc++ reports it — which is exactly why the host gate
+  run on this machine could not have caught it. Both AirDrop environments failed earlier, at
+  `ad_port_esp32.cpp:44: ../core/ad_identity.h: No such file or directory`: PlatformIO runs a `pre:`
+  extra script with `env.SConscript`, so it executes the file and never dispatches a
+  `pre(source, target, env)` callback, and `generate_airdrop_identity.py` did all its work inside one
+  such uncalled function. The headers existed on this machine only because a direct script run
+  created them; a clean checkout never got them. Generation now happens at module level under
+  `if 'Import' in globals():`, the same entry point `scripts/gen_i18n.py` and `scripts/git_branch.py`
+  use, and it is measured rather than assumed: with both headers removed, a build run regenerates
+  `ad_identity.h` byte-identically and `airdrop_cert.h` with a new throwaway key.
