@@ -22,6 +22,7 @@
 #define AD_G2_BODY_MS 20000
 #endif
 #include <stdio.h>
+#include <strings.h> /* strncasecmp: glibc declares it here, not in <string.h> */
 
 #include "ad_http.h"
 
