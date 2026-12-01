@@ -397,6 +397,17 @@ class ProvenanceTest(unittest.TestCase):
             self.assertIn("0002-tls-verify.patch", patches)
 
     @unittest.skipUnless((ROOT / "freeink-sdk" / ".git").exists(), "freeink-sdk is not checked out")
+    def test_a_committed_pin_is_a_reviewed_boundary(self):
+        # The 2.1 pin carries the reconciled series as submodule commits, so its tree matches
+        # no patch-asset boundary. Revision plus per-file hashes are the review, and the
+        # classifier has to say so or packaging refuses to name a tree the compiler builds.
+        sdk = ROOT / "freeink-sdk"
+        if not package_release.patch_securenet.committed_patch_applied(sdk):
+            self.skipTest("the checked-out SDK is not the committed patched pin")
+        self.assertEqual(package_release.patch_securenet.applied_stages(sdk),
+                         len(package_release.patch_securenet.STAGES))
+
+    @unittest.skipUnless((ROOT / "freeink-sdk" / ".git").exists(), "freeink-sdk is not checked out")
     def test_the_checkout_and_HEAD_record_one_sdk_pin(self):
         # The gate that lets `--skip-build` repackage a verified tree: a moved or staged
         # gitlink would describe sources the compiled images did not use.

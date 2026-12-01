@@ -121,6 +121,12 @@ def committed_patch_applied(sdk):
 def applied_stages(sdk):
     """Number of leading stages already applied; raises unless the tree matches
     exactly one stage boundary (pristine, or patched through stage N-1)."""
+    if committed_patch_applied(sdk):
+        # The CrossPoint 2.1 pin carries the reconciled series as submodule commits, so its
+        # tree matches no boundary of the patch assets. The reviewed revision plus the
+        # per-file digests are that boundary, and the build's pre: hook accepts the same
+        # state, so packaging has to describe it too.
+        return len(STAGES)
     for boundary in range(len(STAGES) + 1):
         # A stage's `before` is the state left by the previous stage, so walk
         # the stages in order and keep the last digest at or before `boundary`.
