@@ -79,19 +79,24 @@ def write_if_stale():
         CERT_OUTPUT.write_text(cert)
 
 
-def pre(source, target, env):
+def check():
+    identity, _ = generate()
+    if not OUTPUT.exists() or OUTPUT.read_text() != identity:
+        raise SystemExit('AirDrop identity header is stale')
+    if not CERT_OUTPUT.exists() or not CERT_OUTPUT.read_text().strip():
+        raise SystemExit('AirDrop preview certificate header is missing')
+
+
+# PlatformIO runs a `pre:` entry with env.SConscript, which only executes the file;
+# a pre() callback would never be called. SCons injects Import, so that name is what
+# distinguishes the build-time namespace from a plain import or a CLI run.
+if 'Import' in globals():
     write_if_stale()
-
-
-if __name__ == '__main__':
+elif __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    identity, _ = generate()
     if args.check:
-        if not OUTPUT.exists() or OUTPUT.read_text() != identity:
-            raise SystemExit('AirDrop identity header is stale')
-        if not CERT_OUTPUT.exists() or not CERT_OUTPUT.read_text().strip():
-            raise SystemExit('AirDrop preview certificate header is missing')
+        check()
     else:
         write_if_stale()
