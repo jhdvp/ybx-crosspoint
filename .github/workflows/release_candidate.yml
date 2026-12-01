@@ -2,6 +2,11 @@ name: Compile Release Candidate
 
 on:
   workflow_dispatch:
+    inputs:
+      expected_version:
+        description: 'platformio.ini version the artifacts must carry (leave empty to build without asserting)'
+        required: false
+        default: ''
 
 jobs:
   build-release-candidate:
@@ -31,6 +36,19 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Validate candidate version
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          set -euo pipefail
+          configured_version="$(sed -n 's/^version = //p' platformio.ini | head -n1)"
+          [ -n "$configured_version" ] || { echo "platformio.ini has no [crosspoint] version" && exit 1; }
+          echo "CROSSPOINT_VERSION base: $configured_version (rc+${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$EXPECTED_VERSION" ] && [ "$EXPECTED_VERSION" != "$configured_version" ]; then
+            echo "Refusing to build: platformio.ini says $configured_version, expected $EXPECTED_VERSION"
+            exit 1
+          fi
+
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -38,7 +56,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
-          version: "latest"
+          version: "0.13.10"
           enable-cache: false
 
       - name: Install PlatformIO Core

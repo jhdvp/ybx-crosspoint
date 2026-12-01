@@ -53,3 +53,33 @@ which upstream commit is already inside the fork, and what was still open.
   hunks when integrating.
 - Owner next step: `python3 scripts/ybx_upstream_sync.py --merge`, then
   `--no-fetch --merge --build`, then commit and `--record docs/ybx-sync-log.md`.
+
+## 2026-12-01 — CrossPoint 2.1.0rc integrated by cherry-pick, not merge
+
+- Upstream commits integrated: 57 commits from the 2.1.0rc line, newest
+  `d22703897` (`perf: Speed up page rendering on readers with PSRAM (#4601)`),
+  each taken as a cherry-pick onto `ybx/main-20261112` in
+  `sync/crosspoint-2.1.0rc`. The branch range `e6009513..HEAD` is 83 commits: 57
+  upstream-derived plus 26 fork-authored fixes and the two AirDrop commits.
+  `upstream/develop` has since moved to `f7e5e655d` (`#4659`); those ~15 newer
+  commits are deliberately outside this integration.
+- There is no merge commit and no upstream ancestry by owner instruction
+  ("пока без merge"): none of the 83 commits is an ancestor of
+  `upstream/develop`, and they carry new SHAs. So `git log upstream/develop..HEAD`
+  is not a usable range here — compare by patch-id and blob content instead.
+- Two upstream-owned areas left the fork diff while travelling: `lib/Epub/**`
+  reader fixes and the `SECTION_FILE_VERSION` bumps are now upstream code, so the
+  protected-identifier list in `docs/ybx-fork-inventory.md` still holds.
+- Known inventory debt: `--check-inventory` reports 522 changed paths that the
+  table does not cover. The table was written against the 79-path 2026-10 diff and
+  has not been regenerated for this sync. The next integration must rebuild it
+  from `git diff --name-only` area by area; until then treat the check as
+  informative, not a gate.
+- `freeink-sdk` is pinned to `b0ff53141b…` on `jhdvp/freeink-sdk`
+  (`ybx/sdk-2.1-font-trim`): the SecureNet patch chain and the font trim are not
+  on the `Free-Ink` remote, so the old URL would leave a fresh clone and CI unable
+  to resolve the gitlink. Upstreaming those SDK commits removes the need for this
+  retarget.
+- AirDrop was reapplied on top of the sync candidate in two commits
+  (`b5497cf6`, `77b79faf`) after the whole-branch review; the vendor tree stays
+  behind `CROSSPOINT_AIRDROP` and the S3-only environments.

@@ -71,6 +71,8 @@ with a conflict:
 | ecosystem-source-plan | low | fork-only | docs/ybx-external-sources-porting-plan.md, docs/ybx-unified-integration-20261104.md | Pinned 19-repo references, licence boundaries and honest 17-package integration acceptance matrix. |
 | markdown-source-conversion | high | merge | lib/Txt/MarkdownSourceFingerprint.h, lib/Txt/MarkdownStream.h, lib/Txt/Txt.cpp, lib/Txt/TxtToHtml.cpp | Preserve Markdown V1 and V2 source/visible-text semantics and avoid re-pagination changes to EPUB or TXT. |
 | repo-formatter-tool | medium | fork-only | bin/clang-format-check-changed | CI format guard for pinned clang-format and source-only changes on YBX integration candidates. |
+| airdrop-preview | high | fork-only | `src/activities/network/AirDropActivity.*`, `src/network/AirDrop*`, `vendor/esp32drop/**`, `scripts/generate_airdrop_identity.py`, `scripts/patch_wolfssl.py`, `test/airdrop/**`, `test/airdrop_build_config/**`, `docs/airdrop.md` | iPhone-only AirDrop receiver, compiled only under `CROSSPOINT_AIRDROP` (X4 Pro/X4C preview environments). Upstream has no AirDrop, so merge risk is the shared hosts it hooks into: `ActivityManager`, `NetworkModeSelectionActivity`, `WebDAVHandler`, `platformio.ini`, CI matrices. Generated `ad_identity.h`/`airdrop_cert.h` stay ignored; the measurement environment is never publishable. |
+| sdk-submodule | high | merge | `.gitmodules`, `freeink-sdk` | The pin points at `jhdvp/freeink-sdk` branch `ybx/sdk-2.1-font-trim` because the SecureNet patch chain and the font trim are not on the upstream remote; an upstream SDK advance must be re-based on that fork branch, not silently reset to `Free-Ink`. |
 <!-- ybx-sync-inventory:end -->
 
 ## Details per area

@@ -467,3 +467,25 @@ TLS hardening merged as a patch series into the native YBX/OTA code. Cross-origi
 ## Settings / Updates / About review merge — 29 October 2026
 
 The OTA screen now distinguishes preparation from download, adds labeled touch-only Retry/Back controls, and preserves TLS-specific and board/image failure messages. Host and firmware builds are checked separately from hardware acceptance. See [settings parity](ybx-settings-parity.md).
+
+## CrossPoint 2.1 sync — 1 December 2026
+
+Host-verified only; no device run is claimed for anything below.
+
+- Idle panel parking (`display.controllerIdle()`) is a real power/quality measure
+  on Paper Mono and the EEGO A4 only. The SDK base hook is a no-op, and no other
+  driver overrides it, so on X3/X4, X4 Pro, X4C, Metalio E-Ink 4 and Picco the
+  call does nothing: the controller stays powered until a refresh that explicitly
+  asks for power-off. `test/test_panel_idle_capability.py` pins that set so an SDK
+  driver change must land with this note.
+- An SD writeback failure during sleep now returns the reader to Home with a
+  visible reason instead of stranding it on the sleep screen, and the retry gap
+  grows 60 s → 5 min → 30 min, resetting on input. The 30-minute tier still needs
+  a device check with a write-protected card.
+- Sleep entry now paints the "SLEEPING" popup after the anti-ghosting clean, so a
+  sleep costs the two waveforms it used to, not three. Panel timing per board is
+  still unverified on hardware.
+- The retained overlay page is dropped at the top of `renderBook()` (upstream
+  `9288789c`). On the early returns before a page is drawn, an open overlay loses its
+  snapshot and repaints from scratch: one extra gray pass, no corruption. Placement
+  belongs to upstream's chapter-build heap fix, so this branch does not move it.
