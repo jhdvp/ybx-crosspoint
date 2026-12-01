@@ -17,9 +17,16 @@
 #include "activities/network/CalibreConnectActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AirDropBuildConfig.h"
 #include "util/PluginEvents.h"
 #include "util/QrUtils.h"
 #include "util/TaskWatchdog.h"
+
+#if CROSSPOINT_AIRDROP
+#include <Memory.h>
+
+#include "activities/network/AirDropActivity.h"
+#endif
 
 namespace {
 // AP Mode configuration
@@ -154,6 +161,10 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     modeName = "Create Hotspot";
   } else if (mode == NetworkMode::OPDS_BROWSER) {
     modeName = "OPDS Browser";
+#if CROSSPOINT_AIRDROP
+  } else if (mode == NetworkMode::AIRDROP) {
+    modeName = "AirDrop";
+#endif
 #if FREEINK_CAP_USB_MSC
   } else if (mode == NetworkMode::USB_DRIVE) {
     modeName = "USB Drive";
@@ -175,6 +186,38 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
 #if FREEINK_CAP_USB_MSC
   if (mode == NetworkMode::USB_DRIVE) {
     activityManager.goToUsbDrive();
+    return;
+  }
+#endif
+
+#if CROSSPOINT_AIRDROP
+  if (mode == NetworkMode::AIRDROP) {
+    if (WiFi.getMode() != WIFI_MODE_NULL) {
+      WiFi.disconnect(false);
+      WiFi.mode(WIFI_OFF);
+    }
+    auto activity = makeUniqueNoThrow<AirDropActivity>(renderer, mappedInput);
+    if (!activity) {
+      LOG_ERR("WEBACT", "AirDrop allocation failed (%u bytes)", static_cast<unsigned>(sizeof(AirDropActivity)));
+      return;
+    }
+    startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+      state = WebServerActivityState::MODE_SELECTION;
+      auto picker = makeUniqueNoThrow<NetworkModeSelectionActivity>(renderer, mappedInput);
+      if (!picker) {
+        LOG_ERR("WEBACT", "Network mode allocation failed (%u bytes)",
+                static_cast<unsigned>(sizeof(NetworkModeSelectionActivity)));
+        onGoHome();
+        return;
+      }
+      startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+        if (result.isCancelled) {
+          onGoHome();
+        } else {
+          onNetworkModeSelected(std::get<NetworkModeResult>(result.data).mode);
+        }
+      });
+    });
     return;
   }
 #endif

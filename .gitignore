@@ -39,3 +39,5 @@ flake.*
 
 # Temporary agent build logs
 /.build-logs/
+
+vendor/esp32drop/src/airdrop/core/ad_identity.h

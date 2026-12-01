@@ -111,5 +111,8 @@ int main(int argc, char** argv) {
   }
   if (!valid) return 2;
   printf("%s\n%u %llu %d\n", info.filename, info.fileCount, (unsigned long long)info.totalBytes, info.sizesKnown);
+  for (uint32_t i = 0; i < info.fileCount; ++i) {
+    printf("%s %llu %d\n", info.files[i].filename, (unsigned long long)info.files[i].size, info.files[i].sizeKnown);
+  }
   return 0;
 }

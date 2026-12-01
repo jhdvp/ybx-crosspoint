@@ -45,7 +45,13 @@ prefix = r'''
 #include "airdrop/core/airdrop_cert.h"
 static WOLFSSL_CTX* g_tlsconf = nullptr;
 static WOLFSSL* g_ssl = nullptr;
-static int g_tls_fd = -1, g_ec_crt_err, g_ec_key_err;
+using portMUX_TYPE = int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(mux) ((void)(mux))
+#define portEXIT_CRITICAL(mux) ((void)(mux))
+static portMUX_TYPE g_tls_mux = portMUX_INITIALIZER_UNLOCKED;
+static std::atomic<int> g_tls_fd{-1};
+static int g_ec_crt_err, g_ec_key_err;
 static const char* g_tls_alg;
 static bool g_tls_ready = false;
 static std::atomic<bool> g_stop{false}, g_listener_running{false};
@@ -74,10 +80,11 @@ int main() {
   printf("%u\n", ntohs(addr.sin_port));
   fflush(stdout);
   for (int i = 0; i < 4; i++) {
-    g_tls_fd = accept(fd, nullptr, nullptr);
-    assert(g_tls_fd >= 0);
-    int flags = fcntl(g_tls_fd, F_GETFL, 0);
-    assert(!fcntl(g_tls_fd, F_SETFL, flags | O_NONBLOCK));
+    const int accepted = accept(fd, nullptr, nullptr);
+    assert(accepted >= 0);
+    tls_fd_adopt(accepted);
+    int flags = fcntl(accepted, F_GETFL, 0);
+    assert(!fcntl(accepted, F_SETFL, flags | O_NONBLOCK));
     if (!g_ssl) g_ssl = wolfSSL_new(g_tlsconf);
     assert(g_ssl);
     uint32_t start = millis();
@@ -86,12 +93,14 @@ int main() {
       int e = wolfSSL_get_error(g_ssl, ret);
       if (!tls_want_io(e)) {
         fprintf(stderr, "handshake error %d\n", e);
+        tls_fd_close(accepted);
+        tls_reset_session();
         return 2;
       }
       assert(millis() - start < 10000);
       vTaskDelay(1);
     }
-    assert(!fcntl(g_tls_fd, F_SETFL, flags));
+    assert(!fcntl(accepted, F_SETFL, flags));
     set_rd_timeout(2000);
     HttpRdr r;
     http_rdr_init(&r, g_ssl, http_src_tls);
@@ -109,8 +118,8 @@ int main() {
     uint32_t network = htonl(hash);
     assert(ssl_write_all(g_ssl, (unsigned char*)&network, 4) == 4);
     wolfSSL_shutdown(g_ssl);
-    close(g_tls_fd);
-    g_tls_fd = -1;
+    tls_fd_close(accepted);
+    assert(g_tls_fd.load() == -1);
     tls_reset_session();
   }
   close(fd);
@@ -118,7 +127,7 @@ int main() {
   puts("TLS adapter handshake, records and reconnect passed");
 }
 '''
-flags = ['-DWOLFSSL_USER_SETTINGS', '-DWOLFSSL_OPTIONS_H', '-DWOLFSSL_CLIENT_EXAMPLE', '-DCROSSPOINT_AIRDROP=1', '-DHAVE_SERVER_RENEGOTIATION_INFO', '-DWOLFSSL_TLS13', '-DWOLFSSL_HAVE_SP_ECC', '-DWOLFSSL_SP_SMALL', '-DHAVE_CURVE25519', '-DHAVE_SNI', '-DWOLFSSL_KEY_GEN', '-DWC_RC2']
+flags = ['-DWOLFSSL_USER_SETTINGS', '-DWOLFSSL_OPTIONS_H', '-DWOLFSSL_CLIENT_EXAMPLE', '-DCROSSPOINT_AIRDROP=1', '-DCROSSPOINT_TLS12_SERVER_ONLY', '-DHAVE_SERVER_RENEGOTIATION_INFO', '-DWOLFSSL_TLS13', '-DWOLFSSL_HAVE_SP_ECC', '-DWOLFSSL_SP_SMALL', '-DHAVE_CURVE25519', '-DHAVE_SNI', '-DWOLFSSL_KEY_GEN', '-DWC_RC2']
 with tempfile.TemporaryDirectory(prefix='crosspoint-tls-') as directory:
     root = Path(directory)
     files = list((lib / 'src').glob('*.c')) + list((lib / 'wolfcrypt/src').glob('*.c'))
@@ -224,6 +233,7 @@ int main(int argc, char** argv) {
     assert(wolfSSL_get_error(tls, result) == VERSION_ERROR);
     wolfSSL_free(tls);
     wolfSSL_CTX_free(ctx);
+    puts("TLS13_SERVER_REJECTION_ASSERTED");
 #endif
     wolfSSL_Cleanup();
 }
@@ -231,7 +241,7 @@ int main(int argc, char** argv) {
     executable = root / 'client_test'
     subprocess.run(['cc', '-I' + str(lib), '-I' + str(repo / 'vendor/esp32drop/src'), *flags, str(client), str(root / 'libwolfssl.a'), '-o', str(executable)], check=True)
     cert, key = root / 'cert.pem', root / 'key.pem'
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', str(key), '-out', str(cert), '-subj', '/CN=localhost', '-days', '1'], check=True, capture_output=True)
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-pkeyopt', 'ec_param_enc:named_curve', '-nodes', '-keyout', str(key), '-out', str(cert), '-subj', '/CN=localhost', '-days', '1'], check=True, capture_output=True)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.minimum_version = server.maximum_version = ssl.TLSVersion.TLSv1_3
     server.load_cert_chain(cert, key)
@@ -248,6 +258,9 @@ int main(int argc, char** argv) {
                     tls.sendall(b'pong')
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(serve)
-            subprocess.run([str(executable), str(listener.getsockname()[1])], check=True, timeout=15)
+            client_result = subprocess.run([str(executable), str(listener.getsockname()[1])], check=True, timeout=15, capture_output=True, text=True)
             future.result(timeout=15)
-    print('TLS 1.3 client negotiation and TLS 1.3 server rejection passed')
+    if 'TLS13_SERVER_REJECTION_ASSERTED' in client_result.stdout:
+        print('TLS 1.3 client negotiation and TLS 1.3 server rejection passed')
+    else:
+        print('TLS 1.3 client negotiation passed; TLS 1.3 server rejection was not compiled')

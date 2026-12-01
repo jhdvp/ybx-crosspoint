@@ -518,6 +518,160 @@ int main(void) {
           h.ask_ok == 0 && h.ask_sent == 0 && response_failures == 1 && h.uploads == 0, NULL);
   }
   fail_write = 0;
+
+  /* Request-line and header parsing has one absolute budget. A source that keeps
+     every individual read inside the socket timeout must not extend it forever. */
+  {
+    static const char req[] = "POST /Discover HTTP/1.1\r\n";
+    static const char hdr[] = "X: y\r\n";
+    Script s = {0};
+    Harness h;
+    logs_enabled = true;
+    script_add(&s, 0, req, (int)strlen(req));
+    for (int i = 0; i < (int)strlen(hdr); ++i) script_add(&s, (uint32_t)(i + 1) * 2000, hdr + i, 1);
+    harness_run(&h, &s);
+    char d[160];
+    snprintf(d, sizeof d, "clock=%ums out=%d desync=%u logged=%d", s.now_ms, h.outn, h.desync,
+             has_log(&h, "http_hdr_incomplete"));
+    check("trickled headers stop at the absolute request deadline",
+          s.now_ms <= 10000 && h.outn == 0 && h.desync == 1 && has_log(&h, "http_hdr_incomplete"), d);
+  }
+  {
+    static const char req[] = "POST /Discover HTTP/1.1\r\n";
+    static const char hdr[] = "Content-Length: 0\r\n\r\n";
+    Script s = {0};
+    Harness h;
+    logs_enabled = true;
+    script_add(&s, 0, req, (int)strlen(req));
+    for (int i = 0; i < (int)strlen(hdr); ++i) script_add(&s, (uint32_t)(i + 1) * 400, hdr + i, 1);
+    s.close_at_end = 1;
+    harness_run(&h, &s);
+    check("a complete request inside the absolute deadline still succeeds",
+          s.now_ms < 10000 && h.disc_ok == 1 && strstr(h.out, "200 OK") != NULL, NULL);
+  }
+  {
+    char wire[4096];
+    int n = snprintf(wire, sizeof wire, "POST /Discover HTTP/1.1\r\n");
+    for (int i = 0; i < 65; ++i) n += snprintf(wire + n, sizeof wire - (size_t)n, "X: y\r\n");
+    n += snprintf(wire + n, sizeof wire - (size_t)n, "\r\n");
+    Script s = {0};
+    Harness h;
+    logs_enabled = true;
+    script_add(&s, 0, wire, n);
+    harness_run(&h, &s);
+    check("65 header lines exceed the bounded header count",
+          h.outn == 0 && h.desync == 1 && has_log(&h, "http_hdr_incomplete"), NULL);
+  }
+  {
+    char wire[4096];
+    int n = snprintf(wire, sizeof wire, "POST /Discover HTTP/1.1\r\n");
+    for (int i = 0; i < 64; ++i) n += snprintf(wire + n, sizeof wire - (size_t)n, "X: y\r\n");
+    n += snprintf(wire + n, sizeof wire - (size_t)n, "\r\n");
+    Script s = {0};
+    Harness h;
+    script_add(&s, 0, wire, n);
+    harness_run(&h, &s);
+    check("64 header lines remain accepted at the count boundary", h.disc_ok == 1 && strstr(h.out, "200 OK"), NULL);
+  }
+  {
+    char wire[12000], line[475];
+    memcpy(line, "X: ", 3);
+    memset(line + 3, 'a', 470);
+    memcpy(line + 473, "\r\n", 2);
+    int n = snprintf(wire, sizeof wire, "POST /Discover HTTP/1.1\r\n");
+    for (int i = 0; i < 20; ++i) {
+      memcpy(wire + n, line, sizeof line);
+      n += (int)sizeof line;
+    }
+    memcpy(wire + n, "\r\n", 2);
+    n += 2;
+    Script s = {0};
+    Harness h;
+    logs_enabled = true;
+    script_add(&s, 0, wire, n);
+    harness_run(&h, &s);
+    char d[160];
+    snprintf(d, sizeof d, "out=%d desync=%u cur=%d off=%d n=%d log=%s", h.outn, h.desync, s.cur, s.off, n,
+             h.nlog ? h.logs[h.nlog - 1] : "no-log");
+    check("aggregate header bytes exceed the bounded header size",
+          h.outn == 0 && h.desync == 1 && has_log(&h, "http_hdr_incomplete"), d);
+  }
+  {
+    char wire[8250], line[475], tail[115];
+    memcpy(line, "X: ", 3);
+    memset(line + 3, 'a', 470);
+    memcpy(line + 473, "\r\n", 2);
+    memcpy(tail, "X: ", 3);
+    memset(tail + 3, 'a', 110);
+    memcpy(tail + 113, "\r\n", 2);
+    int n = snprintf(wire, sizeof wire, "POST /Discover HTTP/1.1\r\n");
+    for (int i = 0; i < 17; ++i) {
+      memcpy(wire + n, line, sizeof line);
+      n += (int)sizeof line;
+    }
+    memcpy(wire + n, tail, sizeof tail);
+    n += (int)sizeof tail;
+    memcpy(wire + n, "\r\n", 2);
+    n += 2;
+    const int header_n = n - (int)strlen("POST /Discover HTTP/1.1\r\n");
+    Script s = {0};
+    Harness h;
+    script_add(&s, 0, wire, n);
+    harness_run(&h, &s);
+    check("8192 header bytes remain accepted at the size boundary",
+          header_n == HTTP_HEADER_BYTES_MAX && h.disc_ok == 1 && strstr(h.out, "200 OK"), NULL);
+  }
+  {
+    char wire[1024], line[605];
+    memcpy(line, "X: ", 3);
+    memset(line + 3, 'a', 600);
+    memcpy(line + 603, "\r\n", 2);
+    int n = snprintf(wire, sizeof wire, "POST /Discover HTTP/1.1\r\n");
+    memcpy(wire + n, line, sizeof line);
+    n += (int)sizeof line;
+    memcpy(wire + n, "\r\n", 2);
+    n += 2;
+    Script s = {0};
+    Harness h;
+    logs_enabled = true;
+    script_add(&s, 0, wire, n);
+    harness_run(&h, &s);
+    check("an overlong header line is rejected instead of truncated",
+          h.outn == 0 && h.desync == 1 && has_log(&h, "http_hdr_incomplete"), h.nlog ? h.logs[h.nlog - 1] : "no-log");
+  }
+  {
+    char wire[512];
+    int n = snprintf(wire, sizeof wire, "POST / HTTP/1.1 ");
+    memset(wire + n, 'a', 200);
+    n += 200;
+    memcpy(wire + n, "\r\n\r\n", 4);
+    n += 4;
+    Script s = {0};
+    Harness h;
+    logs_enabled = true;
+    script_add(&s, 0, wire, n);
+    harness_run(&h, &s);
+    check("an overlong request line is rejected instead of truncated", h.outn == 0 && h.desync == 1, NULL);
+  }
+  {
+    static const char req[] = "POST /Discover HTTP/1.1\nContent-Length: 0\n\n";
+    Script s = {0};
+    Harness h;
+    s.close_at_end = 1;
+    script_add(&s, 0, req, (int)strlen(req));
+    harness_run(&h, &s);
+    check("bare LF request framing is rejected", h.outn == 0 && h.desync == 1, NULL);
+  }
+  {
+    static const char req[] = "POST /Discover HTTP/1.1\r\nContent-Length: 0\n\n";
+    Script s = {0};
+    Harness h;
+    s.close_at_end = 1;
+    script_add(&s, 0, req, (int)strlen(req));
+    harness_run(&h, &s);
+    check("bare LF header framing is rejected", h.outn == 0 && h.desync == 1, NULL);
+  }
+
   printf("\n%d checks, %d failed\n", ran, fails);
   return fails ? 1 : 0;
 }
