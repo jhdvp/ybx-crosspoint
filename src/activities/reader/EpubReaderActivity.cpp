@@ -564,11 +564,14 @@ bool EpubReaderActivity::backgroundBuildTick() {
   // panel still shows the page; redraw so nothing is later painted over the blank buffer.
   const uint32_t loansBefore = renderer.frameBufferLoanCount();
   const bool built = section->buildSomeMore(BACKGROUND_BUILD_PAGES_PER_TICK, &buttonContactClosed);
-  if (renderer.frameBufferLoanCount() != loansBefore) {
+  const bool lentFramebuffer = renderer.frameBufferLoanCount() != loansBefore;
+  if (lentFramebuffer) {
     pageBufferStale = true;
     requestUpdate();
-    return true;
   }
+  // A step can lend the framebuffer and fail in the same tick, and buildSomeMore has already abandoned
+  // the build by then: without this reset the section keeps a page list nobody will rebuild, and the
+  // repaint shows "Empty chapter" for the rest of the chapter.
   if (!built) {
     LOG_ERR("ERS", "Background section build failed");
     backgroundBuildFailedSpine = currentSpineIndex;
@@ -581,7 +584,7 @@ bool EpubReaderActivity::backgroundBuildTick() {
     requestUpdate();
     return true;
   }
-  return false;
+  return lentFramebuffer;
 }
 
 void EpubReaderActivity::idlePrewarmTick() {
