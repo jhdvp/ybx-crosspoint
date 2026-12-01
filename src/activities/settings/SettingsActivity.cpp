@@ -502,11 +502,27 @@ void SettingsActivity::toggleSelectedSetting() {
         options.reserve(families.size() + 1);
         options.emplace_back(tr(STR_DEFAULT_VALUE));
         int current = 0;
+        bool activeInList = false;
         for (const auto& fam : families) {
           if (!SdCardFontSystem::supportsUiFont(fam)) continue;
-          if (fam.name == sdFontSystem.activeUiFontName()) current = static_cast<int>(options.size());
+          if (fam.name == sdFontSystem.activeUiFontName()) {
+            current = static_cast<int>(options.size());
+            activeInList = true;
+          }
           options.push_back(fam.name);
         }
+        // The row prints the loaded font name, so the list has to be able to show it even when the
+        // family left the card after being applied. Re-selecting it is the no-op the callback
+        // already checks for, so the highlight and the row can never disagree.
+        const char* const active = sdFontSystem.activeUiFontName();
+        if (!activeInList && active[0] != '\0') {
+          current = static_cast<int>(options.size());
+          options.emplace_back(active);
+        }
+        // ownedStrings is the label source the render task reads while painting (it stays
+        // indexable across the displayBuffer() yield), so replacing it takes the lock every other
+        // popup mutation in this file takes.
+        RenderLock lock;
         optionPopup.show(StrId::STR_UI_FONT, std::move(options), current, [this](const int idx) {
           const char* name = idx == 0 ? "" : optionPopup.optionLabel(idx);
           bool applied;

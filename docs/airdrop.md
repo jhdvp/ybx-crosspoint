@@ -151,6 +151,24 @@ each needs a hardware result before `CROSSPOINT_AIRDROP` is enabled for a releas
 - Received files are staged, validated and committed one at a time; the
   diagnostic log holds counters only, never file contents or peer addresses.
 
+## Accepted i18n residual
+
+The 21 `STR_AIRDROP_*` keys are compiled into every build, including the ones with
+`CROSSPOINT_AIRDROP` off. `scripts/gen_i18n.py` decides what is used with a plain text
+scan of `src/` and `lib/`, which cannot see the preprocessor, so a reference inside an
+`#if CROSSPOINT_AIRDROP` block counts as a use (see [I18N](i18n.md#adding-new-strings)).
+
+Measured cost at the 35 built-in languages: 1,021 bytes of English string data plus
+1,470 offset entries (21 keys x 35 languages x 2 bytes) = 2,491 bytes of flash, no RAM.
+The other 34 languages cost offsets only — each value equals the English one, and the
+generator flags those slots with bit 15 instead of duplicating bytes.
+
+Accepted rather than gated: making the scan preprocessor-aware would also drop strings
+that a feature-gated build legitimately needs at run time (a language picker or an error
+row rendered from a table of ids), and removing the keys from YAML would take user-facing
+text out of the translation pipeline. If the Preview line is ever abandoned, deleting the
+keys and their `tr()` call sites is what reclaims the 2,491 bytes.
+
 ## Verification
 
 Run the host checks and compile both AirDrop profiles plus the default build:

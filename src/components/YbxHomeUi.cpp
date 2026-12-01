@@ -24,11 +24,13 @@ const auto PAPER = fui::Paint::solid(fui::Color::White);
 YbxHomeUi::YbxHomeUi(GfxRenderer& renderer) : UiAppHost(renderer), renderer(renderer), covers(renderer) {}
 
 void YbxHomeUi::begin(const std::vector<RecentBook>& recent, bool hasCatalogs, const uint16_t pluginUpdates,
-                      const bool showOnboarding) {
+                      const bool showOnboarding, const bool connectionFailed) {
   books = &recent;
   catalogs = hasCatalogs;
   onboarding = showOnboarding;
-  ybx::loadReadingSummary(summary);
+  // A caller that already failed to resolve a token would land here on the same first
+  // step of loadReadingSummary(); skipping it keeps the SD token probes off the entry path.
+  if (!connectionFailed) ybx::loadReadingSummary(summary);
   catalogsLabel = tr(STR_YBX_HOME_CATALOGS);
   if (pluginUpdates > 0) {
     char suffix[16];

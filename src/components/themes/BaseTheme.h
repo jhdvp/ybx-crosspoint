@@ -58,9 +58,9 @@ struct ThemeMetrics {
   int headerSidePadding;    // title text inset
   int headerUnderlineSize;  // bottom rule thickness (Lyra), 0 = none
   int headerTitleAlign;     // 0 = left, 1 = center, 2 = right (fui::TextAlign order)
-  int headerBatterySide;    // 0 = right edge, 1 = left edge
   // Header status positioning is shared across built-in themes.
-  // These legacy metrics no longer determine clock visibility or placement.
+  // These legacy metrics no longer determine battery or clock placement.
+  int headerBatterySide;  // Ignored: the battery stays at the right edge.
   bool headerShowsClock = true;
   // Ignored: the clock stays in the top-left corner until a user setting exists.
   bool headerClockCentered = false;

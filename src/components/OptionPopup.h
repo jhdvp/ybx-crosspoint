@@ -119,8 +119,14 @@ class OptionPopup {
     const auto swipe = input.wasSwipe();
     if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
       const int rows = visibleOptions.load();
-      pendingScroll.fetch_add(swipe == MappedInputManager::SwipeDir::Up ? rows : -rows);
-      requestUpdate();
+      // The gesture scrolls the window and leaves the selection where it is, the same rule the
+      // full-screen lists document (UiListActivity::loop). A list that fits one page cannot be
+      // scrolled, so it must not pay a refresh for the attempt; before the first render the page
+      // size is not known yet, and that render is already queued.
+      if (uiReady && static_cast<int>(ownedStrings.size()) > rows) {
+        pendingScroll.fetch_add(swipe == MappedInputManager::SwipeDir::Up ? rows : -rows);
+        requestUpdate();
+      }
       return true;
     }
 
@@ -254,14 +260,18 @@ class OptionPopup {
                                         std::min(count, MAX_VISIBLE_OPTIONS));
     const bool follow = followSelection.exchange(false);
     const int selected = selectedIndex.load();
+    // Loaded once, stored once: activate() resets this window from the loop task while a frame
+    // is in flight, so the field crosses tasks like the scroll request below it.
+    int top = firstOption.load();
     if (follow) {
-      firstOption = fui::listTopIndexFor(selected, firstOption, visibleCount, count);
+      top = fui::listTopIndexFor(selected, top, visibleCount, count);
     }
     const int scroll = std::clamp(pendingScroll.exchange(0), -count, count);
-    firstOption = std::clamp(firstOption + scroll, 0, count - visibleCount);
+    top = std::clamp(top + scroll, 0, count - visibleCount);
+    firstOption = top;
     visibleOptions = visibleCount;
     for (int row = 0; row < visibleCount; ++row) {
-      const int index = firstOption + row;
+      const int index = top + row;
       options[row].label = ownedStrings[index].c_str();
       options[row].action = ACTION_OPTION;
       options[row].value = index;
@@ -281,7 +291,7 @@ class OptionPopup {
       const int trackY = dialogRect.bottom() - props.padding.bottom - trackHeight;
       const int16_t barX = fui::clampI16(dialogRect.right() - props.padding.right / 2 - barWidth / 2);
       const int thumbHeight = std::max<int>(barWidth, trackHeight * visibleCount / count);
-      const int thumbY = trackY + (trackHeight - thumbHeight) * firstOption / (count - visibleCount);
+      const int thumbY = trackY + (trackHeight - thumbHeight) * top / (count - visibleCount);
       target.fill({barX, fui::clampI16(trackY), barWidth, fui::clampI16(trackHeight)},
                   fui::Paint::dither(fui::Color::LightGray));
       target.fill({barX, fui::clampI16(thumbY), barWidth, fui::clampI16(thumbHeight)},
@@ -337,7 +347,9 @@ class OptionPopup {
   std::vector<std::string> ownedStrings;
   std::atomic<int> selectedIndex{0};
   // Only rendering moves the viewport; input queues scroll/follow requests.
-  mutable int firstOption = 0;
+  // firstOption is written by render() and reset by activate(), which runs on the input task
+  // while a frame can still be painting, so it carries the same atomics as the requests.
+  mutable std::atomic<int> firstOption{0};
   mutable std::atomic<int> visibleOptions{1};
   mutable std::atomic<int> pendingScroll{0};
   mutable std::atomic<bool> followSelection{true};

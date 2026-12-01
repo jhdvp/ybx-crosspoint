@@ -1875,10 +1875,14 @@ bool CssParser::saveToCache(const bool complete) const {
 bool CssParser::saveFontFaces(const uint32_t contentKey) const {
   if (cachePath.empty()) return false;
   const std::string path = cachePath + fontFacesCache;
-  Storage.remove(path.c_str());
+  // Written under a temporary name and promoted by rename, like saveToCache above:
+  // fontFacesCacheKey validates the header only, so a file left torn by a power cut mid-write
+  // keeps reporting "matches" while its face records are missing.
+  const std::string tmpPath = path + ".tmp";
+  Storage.remove(tmpPath.c_str());
 
   HalFile file;
-  if (!Storage.openFileForWrite("CSS", path, file)) return false;
+  if (!Storage.openFileForWrite("CSS", tmpPath, file)) return false;
   bool ok = true;
   const auto put = [&file, &ok](const void* data, const size_t size) { ok = ok && file.write(data, size) == size; };
   const uint8_t header[] = {CSS_CACHE_VERSION, static_cast<uint8_t>(fontFaces_.size())};
@@ -1895,7 +1899,13 @@ bool CssParser::saveFontFaces(const uint32_t contentKey) const {
   if (!ok || !file.close()) {
     LOG_ERR("CSS", "Failed to write font faces");
     file.close();
-    Storage.remove(path.c_str());
+    Storage.remove(tmpPath.c_str());
+    return false;
+  }
+  Storage.remove(path.c_str());
+  if (!Storage.rename(tmpPath.c_str(), path.c_str())) {
+    LOG_ERR("CSS", "Failed to promote font faces cache");
+    Storage.remove(tmpPath.c_str());
     return false;
   }
   return true;

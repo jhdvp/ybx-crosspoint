@@ -189,7 +189,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
 
   // Sidecars travel with the book: a protected book separated from its key no
   // longer opens, and sync reads the plugin metadata next to the book. A failed
-  // move rolls everything back.
+  // sidecar move undoes the book move too, clippings included.
   static constexpr const char* SIDECARS[] = {".key", ".rights", ".meta.json"};
   for (size_t i = 0; i < std::size(SIDECARS); i++) {
     const std::string from = srcPath + SIDECARS[i];
@@ -200,8 +200,12 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
     for (size_t j = 0; j < i; j++) {
       Storage.rename((dstPath + SIDECARS[j]).c_str(), (srcPath + SIDECARS[j]).c_str());
     }
-    if (!Storage.rename(dstPath.c_str(), srcPath.c_str())) {
-      LOG_ERR("ERS", "Failed to restore epub after sidecar move failure: %s -> %s", dstPath.c_str(), srcPath.c_str());
+    // moveBook() above renamed the book *and* relocated the clippings store. Restoring the
+    // book path alone would leave the highlights keyed to the destination, invisible in the
+    // book the user is still reading, so undo both with the same call.
+    if (!ClippingStore::moveBook(dstPath, srcPath)) {
+      LOG_ERR("ERS", "Failed to restore epub and clippings after sidecar move failure: %s -> %s", dstPath.c_str(),
+              srcPath.c_str());
     }
     return;
   }
@@ -628,6 +632,10 @@ void EpubReaderActivity::idlePrewarmTick() {
     const auto t0 = millis();
     auto scope = fcm->createPrewarmScope(true);
     p->render(renderer, SETTINGS.getReaderFontId(), 0, 0);
+    // The render above filled the shared framebuffer with a page the reader has not turned
+    // to, while the panel still shows the current one. Mark it stale so openOverlay() paints
+    // from a fresh render instead of snapshotting and annotating the lookahead page.
+    pageBufferStale = true;
     if (!scope.endScanAndPrewarm()) {
       idlePrewarmOffset = maxLookahead;
       return;

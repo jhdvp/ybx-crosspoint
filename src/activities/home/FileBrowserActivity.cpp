@@ -526,6 +526,9 @@ void FileBrowserActivity::renameSelectedFile(const std::string& oldPath, const s
     return;
   }
 
+  // Either name can be the one in the sleep set: /sleep.bmp renamed to /poster.bmp
+  // leaves no sleep path behind on the new side, so the old side has to be asked too.
+  sleepImageChanged(oldPath.c_str());
   sleepImageChanged(newPath.c_str());
   RECENT_BOOKS.updatePath(oldPath, newPath, oldCachePath, newCachePath);
   if (APP_STATE.openEpubPath == oldPath) {

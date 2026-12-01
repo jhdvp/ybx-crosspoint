@@ -90,6 +90,34 @@ connector. Flash cost of the added string table entries: 407,926 B → 408,093 B
 (i18n generator output) for the first pass; the second pass's figures are recorded in the
 "Settings/Updates/About parity" section of [validation status](ybx-validation-status.md).
 
+## Upstream toggles whose effect is not visible on their own row
+
+Two switches are not parity items — they arrive with the synced 2.1 settings surface — but
+each one changes what the device does while the user is not looking at that row, so they
+are recorded here.
+
+- **Sync On Sleep** (`STR_SYNC_ON_SLEEP`, key `koSyncOnSleep`, `src/SettingsList.cpp:342`;
+  persisted in the KOReader credential store, not `settings.json`
+  — `lib/KOReaderSync/KOReaderCredentialStore.cpp:32,102`) runs *after* the sleep screen is
+  up (`src/main.cpp:515-517`), so the reader memory is free: it joins Wi-Fi, reopens the
+  book for metadata, and pushes the position. On ESP32-C3 targets the transfer holds the
+  render lock and borrows the framebuffer (`src/main.cpp:537-540`), which means a slow
+  round trip keeps the device sitting in the sleep screen for its duration; Picco skips the
+  sync on USB power for the same reason, because the charge strip redraws from that buffer
+  (`src/main.cpp:523-528`). Failure is silent by design and never retries: a book the SD
+  read will not load drops the pending sync
+  (`src/sync/SyncOnSleep.cpp:94,104`), a server the pull could not identify stops before
+  progress (`:113,127`), and a remote position further ahead is left alone for a manual
+  sync rather than overwritten (`:131-135`). So a "why is it still on the sleep screen" or
+  "why did the position not move" report is this row's behavior, not a hang.
+- **Hide New Files in Recent** (`STR_LIBRARY_RECENT_OPENED_ONLY` →
+  `libraryRecentOpenedOnly`, `src/SettingsList.cpp:221`) is a filter on one tab, not a
+  move. With it on, the unfiltered Recent tab in either sort direction is the recent-books
+  store alone (`src/activities/library/LibraryListActivity.cpp:158,165-167`), so a book
+  delivered by the service is *not* in Recent until it has been opened once; search still
+  covers the whole index and the Files view is untouched. A user who cannot find a
+  just-pushed book needs Files, not a re-push.
+
 ## Owner decisions (2026-10-28)
 
 **1. The failure screen has labeled on-screen Retry/Back controls.** The owner accepted

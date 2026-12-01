@@ -22,12 +22,22 @@ packaging, and that import needs PlatformIO's own virtualenv. Point it at
 ## What source state packaging accepts
 
 Every file that ships must trace back to a commit, so the repository tree has to be
-committed. The one accepted local deviation is `freeink-sdk`: the build's
-`pre: scripts/patch_securenet.py` hook modifies the submodule working tree, so a
-firmware build always leaves `git status` reporting `freeink-sdk` as modified.
+committed. The one place packaging has to reason about a submodule is `freeink-sdk`, whose
+SecureNet series is what makes TLS verify.
 
-Packaging accepts that state only after checking it against the reviewed digests the
-same hook holds (`STAGES` in `scripts/patch_securenet.py`):
+At the pin this branch ships the series lives *inside* the submodule: the gitlink is
+`b0ff5314`, which is `COMMITTED_PATCHED_SDK` in `scripts/patch_securenet.py`, so the
+`pre:` hook recognizes the tree, applies nothing, and a firmware build leaves
+`git status` clean for `freeink-sdk`. A dirty submodule is therefore not the evidence that
+the transport is present — the evidence is that same reviewed revision plus the per-file
+digests in `COMMITTED_PATCHED_FILES` (`docs/ybx-sync-log.md` records why the series moved
+into the fork). An older note here claimed a build always leaves `freeink-sdk` modified;
+that was true while the pin was pristine and the hook patched it at build time, and stopped
+being true with the committed pin.
+
+The acceptance list below still governs every other state of the submodule, and it is
+checked against the reviewed digests the same hook holds (`STAGES` in
+`scripts/patch_securenet.py`):
 
 - the SDK checkout must be the revision HEAD records for it: `git submodule status` must
   carry no `-`, `+` or `U` marker, and its pin must equal the gitlink in
@@ -42,10 +52,11 @@ same hook holds (`STAGES` in `scripts/patch_securenet.py`):
 - anything else uncommitted in the superproject fails.
 
 The result is recorded in `release-info` and in the notes as
-`SDK pin 6a208c0c + reviewed YBX patch series 0001/0002 applied`. Never write
-"SDK unmodified" for a patched tree, and never describe the pin alone as the source
-of the transport behavior: `WOLFSSL_VERIFY_PEER`, the host-name check, the fail-closed
-CA-bundle rule, `ConnectFailure` and `DeadlineDns` come from the patch series
+`SDK pin b0ff5314 + reviewed YBX patch series 0001/0002 applied` — the hash is read from
+`git ls-tree HEAD`, and `applied_stages()` reports the committed pin as the full series.
+Never write "SDK unmodified" for a patched tree, and never describe the pin alone as the
+source of the transport behavior: `WOLFSSL_VERIFY_PEER`, the host-name check, the
+fail-closed CA-bundle rule, `ConnectFailure` and `DeadlineDns` come from the patch series
 ([SDK patches](ybx-sdk-patches.md)), not from the pinned SDK.
 
 ## Application and factory images

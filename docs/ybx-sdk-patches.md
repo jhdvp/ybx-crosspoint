@@ -16,9 +16,14 @@ The script verifies every touched file against reviewed SHA-256 digests before
 touching anything, fails the build on unknown or partially applied SDK content,
 applies each stage only after `git apply --check` accepts it, and rolls the
 series back if a later stage fails. It is idempotent, so incremental builds do
-not rewrite sources. It modifies the submodule working tree, so `git status`
-reports `freeink-sdk` as modified while the patches are applied; do not commit
-inside the submodule.
+not rewrite sources.
+
+When the pin is pristine, the script modifies the submodule working tree, so
+`git status` reports `freeink-sdk` as modified while the patches are applied. From the
+`b0ff5314` pin on, the accepted series is committed inside the fork instead
+(`COMMITTED_PATCHED_SDK` in `scripts/patch_securenet.py`), so the hook applies nothing and
+the submodule stays clean; that state is still verified by the same digests. Either way,
+do not hand-edit or commit inside the submodule.
 
 ## Applied patches
 
@@ -27,8 +32,10 @@ inside the submodule.
 | `scripts/securenet_patches/0001-deadline-dns-tcp.patch` | `scripts/patch_securenet.py` | `libs/network/SecureNet` |
 | `scripts/securenet_patches/0002-tls-verify.patch` | `scripts/patch_securenet.py` | `libs/network/SecureNet` |
 
-Pinned SDK revision: `6a208c0c46cce99bafa334bc4f171f5e558c5195` (the revision
-`upstream/develop` pins; upstream `2.0.0` pins `5e94fe74`).
+Pinned SDK revision: `b0ff53141b9e22ff4ad561223be4cd931c0c6c17` on
+`https://github.com/jhdvp/freeink-sdk.git`, branch `ybx/sdk-2.1-font-trim` — the CrossPoint
+2.1 pin, which carries this series as submodule commits. It descends from `6a208c0c46cce99bafa334bc4f171f5e558c5195`
+(the revision `upstream/develop` pinned for 2.0; upstream `2.0.0` pins `5e94fe74`).
 
 ### 0001: deadline-bounded DNS and TCP
 
@@ -146,7 +153,8 @@ removing chain or hostname verification. Exhausted busy slots map to a timeout;
 IPv6 Timeout/Aborted outcomes propagate without being replaced by IPv4 failure.
 Both stages have regenerated exact source digests. At that update the SDK commit
 was still `44427f8`; the patch assets explained its local source modifications.
-(Superseded by the pin advance below — the current pin is `6a208c0c`.)
+(Superseded twice by pin advances — the current pin is the `b0ff5314` revision named at the
+top of this document.)
 
 The firmware clock gate now accepts a request budget and cancellation callback.
 OPDS and plugin requests forward it to the existing SNTP wait, checked every

@@ -500,3 +500,43 @@ Host-verified only; no device run is claimed for anything below.
   `9288789c`). On the early returns before a page is drawn, an open overlay loses its
   snapshot and repaints from scratch: one extra gray pass, no corruption. Placement
   belongs to upstream's chapter-build heap fix, so this branch does not move it.
+- Idle prewarming now marks the framebuffer stale after it renders a lookahead page
+  (`EpubReaderActivity::idlePrewarmTick`), so a toolbar or menu opened during an idle
+  gap paints from a fresh render instead of annotating the page the reader has not
+  turned to. Host builds only. On device, check: read a page, wait past the prewarm
+  debounce (400 ms with a `.cpfont` reader font, immediate with a TTF one), open the
+  toolbar, close it — the panel must still show the page you were on, and the
+  highlight/tap targets must match that page.
+- `OptionPopup` gained real paging in this range (upstream `05f1852a`, #4460); before it,
+  lists were truncated at 16 options and the selection could not leave the window. It
+  follows the app-wide rule the full-screen lists document: a swipe moves the window and
+  leaves the selection where it is, and button navigation pulls the window back to it
+  (`UiListActivity::loop`). So after swiping past the selected row the popup shows no
+  highlight, and the physical Confirm key applies the row selected *before* the swipe.
+  Host builds only; on device confirm this reads as intended in Settings → Display →
+  UI font with more than one page of installed families, and that the touch path (tap a
+  row to move the highlight) feels like the right way to answer a paged list.
+- The UI Font picker row and its highlight now agree: when the family named by the loaded UI font
+  is no longer in the scanned list (deleted from the card with File Browser after it was applied),
+  the picker appends that name and highlights it instead of highlighting "Default" under a row that
+  prints the old name. Re-selecting it stays a no-op. Host builds only — on device: apply a font,
+  delete its folder, reopen Settings → Display → UI font, and confirm the highlighted entry is the
+  name the row shows; then pick Default and confirm the UI returns to the built-in faces.
+- `optionPopup.show()` for that picker now runs under `RenderLock`, matching every other popup
+  mutation in the file: the popup keeps its labels in a heap vector the render task indexes while
+  it paints, and the render task yields inside `displayBuffer()`. Without the lock, opening the
+  picker against an in-flight repaint could read freed label storage. Hard to hit on purpose; if a
+  popup ever repaints with garbage option text or faults right after a tap, this is the first
+  suspect.
+- Settings → Refresh Library blocks the loop task for the whole card walk, and that is exactly what
+  the Library screen's own refresh does (`LibraryListActivity::promptRebuildIndex` takes the same
+  lock, draws the same "Rebuilding…" popup, and calls the same `buildLibraryIndex`, which has no
+  progress hook). So no input is polled and nothing can cancel it for the duration; the trailing
+  `delay(1000)` is what makes the "Done"/"Failed" frame visible at all. Needs a device number:
+  time the walk on a card with a few hundred books and decide whether a progress callback inside
+  `buildLibraryIndex` is worth asking upstream for — this branch does not restructure it.
+- Publisher Fonts (Text Settings → Style, and the same row in the Reader section) only takes effect
+  while Embedded Style is on; the default is on, and the dependency is now written into
+  `docs/file-formats.md` §Version 77 rather than gated in the UI. On device confirm both halves:
+  with Embedded Style on the row changes how an `@font-face` book renders, and with it off the book
+  renders unchanged while the row keeps its value.

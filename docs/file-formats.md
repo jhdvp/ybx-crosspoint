@@ -101,7 +101,9 @@ measured for different embedded-font bytes.
 
 The header gains a `publisherFonts` byte after `wordSpacingPercent` (0 off, 1 ignore
 body font, 2 all). Publisher Fonts is off by default and is exposed only on PSRAM
-boards. Words and blocks whose CSS `font-family` names an `@font-face` font embedded
+boards. It only applies while Embedded Style is on: with that row off the book's own
+CSS is skipped, so the `spec` keeps Publisher Fonts at Off rather than storing the
+selected value twice. Words and blocks whose CSS `font-family` names an `@font-face` font embedded
 in the book are laid out in that font; their font ids come from the family, point
 size, and EPUB content key, so cached pages reload the matching font bytes by id.
 

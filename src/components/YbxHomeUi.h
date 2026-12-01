@@ -16,7 +16,8 @@
 class YbxHomeUi final : public UiAppHost {
  public:
   explicit YbxHomeUi(GfxRenderer& renderer);
-  void begin(const std::vector<RecentBook>& books, bool catalogs, uint16_t pluginUpdates, bool onboarding);
+  void begin(const std::vector<RecentBook>& books, bool catalogs, uint16_t pluginUpdates, bool onboarding,
+             bool connectionFailed);
   void setSelection(int value) { selected = value; }
   int selectedAction(const MappedInputManager& input);
   void refreshCoverPaths();

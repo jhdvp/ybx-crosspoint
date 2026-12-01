@@ -310,7 +310,7 @@ void HomeActivity::onEnter() {
     const bool emptyShelf = recentBooks.empty();
     const bool linked = !emptyShelf || ybx::readingConnectionState() == ybx::ReadingResult::Ok;
     ybxOnboarding = ybxhome::needsOnboarding(linked, !emptyShelf);
-    ybxHomeUi->begin(recentBooks, slotItem() != HomeMenuItem::NONE, pluginUpdateCount, ybxOnboarding);
+    ybxHomeUi->begin(recentBooks, slotItem() != HomeMenuItem::NONE, pluginUpdateCount, ybxOnboarding, !linked);
   }
 
   const auto base = static_cast<int>(recentBooks.size());

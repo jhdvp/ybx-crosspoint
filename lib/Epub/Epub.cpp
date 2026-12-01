@@ -550,7 +550,12 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
         cacheLoadResult = cssParser->loadFromCache();
       }
 #if CROSSPOINT_VECTOR_FONTS
-      if (cacheLoadResult == CssParser::CacheLoadResult::Complete && !fontFaceCacheMatches()) {
+      // An unreadable identity is not evidence that the content changed. fontFaceCacheMatches()
+      // reports "no match" for it, and invalidating on that answer would delete a CSS cache that
+      // is still self-consistent, then wipe the section caches built from it. Section reuse
+      // already refuses to load or build while spec.contentKey == 0 (see Section.cpp), so nothing
+      // can render from an unverified font set: keep the caches for the next open instead.
+      if (contentKeyValid_ && cacheLoadResult == CssParser::CacheLoadResult::Complete && !fontFaceCacheMatches()) {
         LOG_DBG("EBP", "Font-face cache missing or stale; reparsing source stylesheets");
         cacheLoadResult = CssParser::CacheLoadResult::Invalid;
       }
