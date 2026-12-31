@@ -1,0 +1,150 @@
+# Preserve capture-time reader.session identity (design HOLD)
+
+Scope: source-only design for YBX firmware fork `ybx/main-20261112`
+`5fd5fed40eb00c93250b6f9983d83360dcc17934`, plugin
+`jhdvp/ybx-crosspoint-plugin` `93abf61cbb9b7c183a6133309b926fca85cabdbf`,
+XTApp `8e515273f41666e430aa37555536362b752f6ded`, and server
+`jhdvp/xteink-yandex-books` `cba10e4abcd32a0ee2b8e9b00486dc654dd7c4eb`.
+No firmware change, runtime authorization, release, migration, provider
+transport, reading-time credit or actual device test is proposed here.
+This is independent of the reading-history/clippings archive PR #29, the
+generated XTApp stock position fixes #23–25 and server #480–485.
+
+## Observed contract defects
+
+1. **Crash checkpoint copy identity is mutable.** `ReaderSessionJournal.h`
+   `Record` / CPRS1 retains firmware event ID, epoch, duration, progress and
+   book path, but no binary copy identity. `ReaderActivity.cpp`
+   `checkpointReaderSession` (153–184) and `flushReaderSession` (190–250)
+   write only those facts. `ReaderSessionJournal.cpp` `queueEvent` (73–97)
+   computes the binary partial-MD5 from that path when it later runs; if the
+   book was replaced at the same path, an old event can acquire a different
+   copy identity. If the file is absent, current code reports success and
+   permits checkpoint deletion. Original copy is not reconstructible from
+   CPRS1. An existing accepted event can conflict on retry; an unaccepted
+   event can acquire the wrong raw copy. Neither outcome is a safe time
+   receipt. This is a source finding, not a reported physical incident.
+
+2. **Queued hint is mutable across attempts.** `PluginEvents.cpp` `emit`
+   (201–305) freezes the event vars and ID into the outbox line, but
+   `deliverLine` (428–441) reloads the current book sidecar. The YBX
+   plugin's `device.json` sends `{meta.book_id}`. The server's
+   `measured_ingress35.measurement` includes the validated hint in its
+   immutable Measure; missing exact placeholder becomes null (#480),
+   while changing a previously recorded nonempty hint is a conflict
+   (#413/#480). A sidecar edit between send and retry therefore changes
+   the measured evidence under the same event ID. The server may reject
+   with 409; ordinary firmware FIFO retains non-2xx at head. Do not ignore
+   a different hint in the server or claim the old attempt was not stored.
+
+3. **Zone is not identified by current plugin contract.** The event fields
+   in `docs/plugin-events.md` and both YBX manifests have no original zone
+   field. `Timezones.cpp` has grouped display labels and POSIX rules,
+   fixed offsets, legacy offset migration, and forced DST modes; a group
+   such as Berlin/Paris/Madrid/Rome is not a unique IANA identifier.
+   `ReadingSessionLog.cpp` calculates a UTC offset at append using the
+   then-current setting, for a different CrossPoint Sync history protocol.
+   That is not proof of an original IANA zone for YBX; neither a current
+   timezone nor a historical offset may be substituted for an old session.
+   Server `measured_source` v1 can retain a supplied original IANA name and
+   edition, but both must stay unknown until legitimately captured.
+
+4. **Separate short-session threshold.** Firmware `ReaderSession.h`
+   `MIN_SESSION_SECONDS=5` and documentation allow 5–9s events, while
+   server V35 `measurement` and core DDL require >=10 seconds.
+   In capture mode (currently not authorized for production), a dated
+   5–9s session is refused before normal position handling; firmware
+   `deliverLine` returns false for non-2xx and ordinary FIFO stops
+   (see `PluginEventQueue.h`). Disabled/retain capture returns before
+   measurement and old position handling treats it as position-only.
+   This discrepancy requires an explicit compatibility/disposition decision
+   **separate** from frozen identity. Do not lower existing acceptance
+   thresholds, invent time, pad durations, drop, retry blindly, or return
+   a positive time ACK for existing queued short sessions. Future measured
+   eligibility and local observation history/position may be distinct;
+   any wire response needs an explicitly reviewed contract for each outcome.
+
+## Proposed additive path; no implementation until gates are agreed
+
+- Establish a capture-time binding from the actual opened/reading copy
+  (binary partial-MD5 under the current documented protocol, not the
+  configured filename sync ID), authenticated owner/device epoch if the
+  host supplies it, and the original event ID. Freeze the binding before
+  the first durable checkpoint or queue creation. Prove the observed copy
+  belongs to that reading activity, including a same-size, same-path
+  replacement and mid-session file change. Never derive a missing hash
+  from a path later. If the binding cannot be proven, retain an explicit
+  unknown/blocked observation, not an accepted measured session.
+- Use an independently versioned additive checkpoint/outbox record or
+  parallel namespace that cannot be overwritten by older firmware. Keep
+  immutable id/copy/owner binding, start/duration/progress, source edition
+  and original zone only when known, and an exact candidate envelope.
+  The active checkpoint can extend interval duration until its terminal
+  event is durably frozen; after first possible network send, all measured
+  identity/content fields must be immutable. Separate mutable progress/
+  position handling. A lost ACK must retry the exact frozen measured
+  payload/owner; no new event ID for a previously possibly accepted event.
+- Snapshot only the allowlisted YBX metadata actually needed (optional
+  valid book hint; edition only if independently bound to that copy). Do
+  not persist whole generic sidecars, tokens, credentials or other plugin
+  fields. Use an explicit unknown field state; never reload metadata under
+  an old event ID. Generic plugin handler semantics and legacy YBX position
+  compatibility are separate; a new measured envelope/capability must not
+  be presumed accepted by old server or firmware.
+- For timezone, capture only trusted explicitly selected original IANA
+  identity at first counted dwell when the platform truly exposes it.
+  Current grouped POSIX rule/offset can be retained as separate local
+  diagnostic evidence if useful, not passed as IANA. Missing/unset zone,
+  clock discontinuity, forced DST or ambiguous setting must remain
+  unknown unless a separately reviewed capture contract proves it.
+- Treat CPRS1 and old outbox lines without frozen provenance as
+  **unknown/blocked** in any new measured mode. Preserve exact original
+  bytes and IDs for authorized reconciliation; no regeneration from
+  current files, sidecars, timezone or account, no new positive ACK,
+  deletion, discard or silent substitution. Do not let old ambiguous
+  records force new observations to overwrite them. A durable bounded
+  quarantine/retention and visible capacity/error policy is needed before
+  introducing the new queue. The current 4 KiB outbox drops oldest under
+  pressure and the single checkpoint can be overwritten by an older
+  reader; new measured retention must explicitly preserve existing records
+  through crash, full/read-only SD, upgrade and rollback or fail closed
+  with recoverable evidence. Do not silently use the existing drop-oldest
+  policy for newly admitted measured receipts.
+
+No strictly additive small runtime patch is safe by itself: changing the
+journal format without rollback fencing risks erasing a pending record;
+only storing the hash at queue time still reconstructs a crash checkpoint;
+only changing the manifest can change the payload of pre-upgrade queued
+events with a lost ACK. A standalone serializer is not an implemented
+retention or recovery contract. Keep this design HOLD until the producer,
+queue, migration and receiver boundaries are reviewed together.
+
+## Deterministic synthetic regression matrix
+
+Use existing native host C++ suites in `test/reader_session_journal`,
+`test/reader_session_delivery`, `test/plugin_event_queue` and companion
+server pure measured-ingress tests; add actual shared serializer/drain
+helpers to fixtures when implementation is approved. No provider/physical
+reader required for these cases; physical SD/suspend and upgrade/rollback
+qualification remain separate.
+
+| Case | Expected observable result |
+|---|---|
+| Capture book A, checkpoint, simulated crash, replace same path with B (same byte size) | New format retains frozen A identity or blocks if unproven; old CPRS1 remains unchanged, no B receipt |
+| Captured copy unavailable, deleted, moved or changed during reading | No recomputation from replacement path, no fabricated ACK; preserved blocked original record and explicit state |
+| Captured hint A, queue, lost local ACK, sidecar changed to B or removed | Retry exact frozen hint A, copy and event ID; exact duplicate locally; no second receipt and no newly inferred hint |
+| Unknown hint/edition or zone at capture, later becomes available | Unknown stays unknown for same event; no enrichment after possible send, no account attribution from current credentials |
+| Change device timezone or DST setting before checkpoint/recovery/overnight retry | Original authoritative captured zone unchanged or null; no IANA inference from offset/grouped label; original epoch unchanged |
+| Clock unavailable at first dwell or jumps before final checkpoint | Preserve explicit unknown/unresolved original facts; no synthesized time from delivery clock |
+| Same original ID with genuinely different copy/interval/edition/zone | Refuse conflicting measured event; no replacement, no second event ID to obtain credit |
+| Owner or token replaced while queued, same device or after re-link | Keep exact original owner/epoch if known; otherwise blocked, never restore/send under another owner |
+| CPRS1 read plus malformed/torn record and old/new mixed queue | Preserve exact old bytes; parse failures do not erase, rewrite or send; bounded visible failure/quarantine |
+| Power cut at pending write, checkpoint promotion, enqueue, ACK and removal; SD full/read-only | At least one exact recoverable copy until proven local acknowledgement; no premature deletion/overwrite; no new unbounded retry |
+| Upgrade or rollback with pending old and new queue records | Existing versions cannot overwrite new protected namespace; no replay/ack across unqualified version, original bytes retained |
+| Short 5s/9s vs 10s session, before and after V35 enable | Distinguish position/local history from measured eligibility; preserve original interval and stable ID, no blind time ACK/drop; explicit policy for blocked FIFO head |
+| Standalone generic plugin with current mutable sidecar contract | Behavior unchanged unless explicitly negotiated; no secret values captured in new YBX envelope |
+
+A positive host result proves only the synthetic local capture/retention
+contract. Native physical device, real slow SD, ABI/firmware and package,
+auth/epoch rollout, local receipt reconciliation and any provider time
+delivery are separate acceptance gates.
