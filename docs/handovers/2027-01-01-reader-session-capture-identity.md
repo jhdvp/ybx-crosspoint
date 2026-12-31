@@ -124,13 +124,22 @@ generated XTApp stock position fixes #23–25 and server #480–485.
   parallel namespace that cannot be overwritten by older firmware. Keep
   immutable id/copy/owner binding, observed wall bounds (or explicit
   unknown), monotonic active sum, compact legacy fields separately,
-  progress, source edition and original zone only when known, and an
-  exact candidate envelope.
-  The active checkpoint can extend interval duration until its terminal
-  event is durably frozen; after first possible network send, all measured
-  identity/content fields must be immutable. Separate mutable progress/
-  position handling. A lost ACK must retry the exact frozen measured
-  payload/owner; no new event ID for a previously possibly accepted event.
+  progress, source edition and original zone only when known. Freeze the
+  negotiated wire capability, exact manifest/handler identity and envelope
+  schema/version at capture; bind these to the captured owner/device/epoch.
+  Unknown capability is blocked, never automatically promoted by a newer
+  manifest, server response, upgrade or rollback. The active checkpoint can
+  extend interval duration only until its terminal event is durably sealed.
+  Seal exact terminal payload bytes and identity before enqueue and before
+  any possible network send; checked persistence/readback and qualified
+  crash durability are required, not an unchecked flush or boolean return.
+  Separate mutable progress/position handling. A lost ACK must retry the
+  exact frozen measured payload/owner; no new event ID for a previously
+  possibly accepted event. Token rotation is eligible only with independent
+  proof of the same captured owner/device binding epoch and unchanged
+  negotiated contract; absent proof, relink or owner change is HOLD.
+  Do not assume a boot nonce makes event IDs unique: collision or ambiguous
+  prior ownership/content is held without minting a replacement event ID.
 - Snapshot only the allowlisted YBX metadata actually needed (optional
   valid book hint; edition only if independently bound to that copy). Do
   not persist whole generic sidecars, tokens, credentials or other plugin
@@ -171,6 +180,15 @@ generated XTApp stock position fixes #23–25 and server #480–485.
   fence or independently verified protected old-byte retention outside
   paths reachable by an older reader **before** migration; preserve every
   original byte and ID, no authorized deletion or destructive move here.
+  Inventory journal live and `.pending` separately, queue canonical, `.bak`,
+  `.pending` and any torn tail separately, including exact byte lengths and
+  digests before upgrade/rollback. Do not select one as authoritative by
+  filename or successful parse, do not trim uncertain tails or overwrite a
+  conflicting generation, and preserve independently verified copies with
+  recoverable custody under the rollback fence. Distinct ReadingSessionLog
+  histories are separate local/CrossPoint Sync records, not YBX journal or
+  outbox receipts; preserve them independently, never use them to synthesize
+  a terminal event, deduplication witness or measured ACK.
 
 No strictly additive small runtime patch is safe by itself: changing the
 journal format without rollback fencing risks erasing a pending record;
@@ -210,6 +228,10 @@ qualification remain separate.
 | No subscribers, all meta filters miss, oversized event line, source book absent | None is a durable measured append/ACK; retain exact blocked observation and report bounded failure |
 | Corrupt/unreadable CPRS1 vs truly absent; malformed outbox line, missing handler or empty subscription manifest | Explicit distinct unknown/error/absent; do not treat as delivered, discard or replace; keep old bytes |
 | Roll back to existing firmware while old CPRS1/outbox still reachable | Even if new namespace is safe, old queue can be replayed/dropped; rollback must be fenced or old bytes already independently retained and protected; never rely solely on namespace version |
+| Capability/manifest/handler changes before enqueue or after lost ACK; old event has unknown capability | Exact frozen agreed wire identity/envelope only; no promotion or re-render with new manifest; unknown blocked |
+| Same-epoch credential rotation with independent proof vs relink/new owner/unknown epoch | Only former may use fresh authentication for unchanged captured payload and identity; others remain held, no credential persistence |
+| Divergent journal live/.pending and queue canonical/.bak/.pending, torn tail, no durable flush proof | Exact separate lengths/digests and protected custody before upgrade/rollback, no presumed authoritative generation or lost tail; terminal sealed before enqueue, failure holds |
+| Distinct ReadingSessionLog history survives but checkpoint/outbox is missing; reboot/reset collides on event ID/boot nonce | History is not a YBX event receipt or reconstruction source; unresolved collision held with original evidence, no replacement ID or new ACK |
 
 A positive host result proves only the synthetic local capture/retention
 contract. Native physical device, real slow SD, ABI/firmware and package,
