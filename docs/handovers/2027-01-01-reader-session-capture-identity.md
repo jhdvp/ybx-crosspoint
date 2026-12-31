@@ -49,7 +49,41 @@ generated XTApp stock position fixes #23–25 and server #480–485.
    Server `measured_source` v1 can retain a supplied original IANA name and
    edition, but both must stay unknown until legitimately captured.
 
-4. **Separate short-session threshold.** Firmware `ReaderSession.h`
+4. **Compact timestamps are not trusted wall bounds.**
+   `ReaderSession.cpp` `estimatedStartEpoch` subtracts accumulated counted
+   seconds from a later known epoch (SNTP may arrive mid-session).
+   `addInterval` sums separate page dwells with a 1800-second cap;
+   `pause` / covered screens omit gaps. `ReaderSessionJournal.cpp`
+   computes end_time as start_epoch + duration_seconds, not actual last
+   trusted wall time (documented compact end). A known positive epoch
+   does not establish a continuous wall interval or its original calendar
+   boundaries. Clock jump, clock acquisition after unknown dwell, long
+   capped dwell, pause, cross-midnight activity and timezone changes
+   can make the compact interval inaccurate. Preserve the supplied
+   compact fields as legacy evidence, separately retain true observed
+   wall bounds and monotonic active-sum/clock-quality when available;
+   never fill gaps, squeeze active dwell into fabricated wall times,
+   infer historic dates or call the compressed interval a verified
+   original wall span. Uncertain/discontinuous or multiple-date
+   intervals stay blocked from dated measured accounting until a
+   separately qualified capture contract represents them.
+
+5. **Current enqueue/recovery can return success without retention.**
+   `PluginEvents.cpp` `emit` returns true when no subscriber, when the
+   1024-byte line limit is exceeded, and when all per-plugin
+   `require_meta` filters skip the event. `ReaderSessionJournal.cpp`
+   `queueEvent` also returns true when the source book is missing;
+   `recoverPending` discards if no subscriber. CPRS1 `load=false` can
+   mean absent, unreadable, corrupt or incompatible—not an empty
+   checkpoint. Delivery drops malformed JSON or missing handlers;
+   drain deletes an existing queue if the loaded manifest has no
+   handlers. The 4 KiB drop-oldest cap and tail repair can lose records.
+   These ordinary legacy behaviors cannot count as a measured durable
+   append or local receipt. A new measured envelope needs explicit
+   accepted/blocked/absent/error outcomes and a new durable retention
+   policy, not a boolean success wrapper.
+
+6. **Separate short-session threshold.** Firmware `ReaderSession.h`
    `MIN_SESSION_SECONDS=5` and documentation allow 5–9s events, while
    server V35 `measurement` and core DDL require >=10 seconds.
    In capture mode (currently not authorized for production), a dated
@@ -66,19 +100,32 @@ generated XTApp stock position fixes #23–25 and server #480–485.
 
 ## Proposed additive path; no implementation until gates are agreed
 
-- Establish a capture-time binding from the actual opened/reading copy
-  (binary partial-MD5 under the current documented protocol, not the
-  configured filename sync ID), authenticated owner/device epoch if the
-  host supplies it, and the original event ID. Freeze the binding before
-  the first durable checkpoint or queue creation. Prove the observed copy
-  belongs to that reading activity, including a same-size, same-path
-  replacement and mid-session file change. Never derive a missing hash
-  from a path later. If the binding cannot be proven, retain an explicit
-  unknown/blocked observation, not an accepted measured session.
+- Establish a capture-time binding from the actual opened/reading copy,
+  authenticated owner/device epoch if the host supplies it, and the
+  original event ID **before the first counted dwell**. The wire binary
+  partial-MD5 remains unchanged for existing protocol mapping, never the
+  configured filename sync ID. It is not a full-copy witness:
+  `lib/KOReaderSync/KOReaderDocumentId.cpp` reads sparse offsets, skips
+  failed seeks and accepts short nonnegative reads; a same-size edit
+  outside samples can keep the same digest, and partial reads can
+  produce a misleading digest. Require an independently reviewed strong
+  full-copy integrity witness over the actual opened file/stream and
+  exact length (every byte, exact read completeness and stable
+  file/handle identity). Bind that witness to the opened handle before
+  first eligible dwell and verify it remains the same throughout the
+  session/after interruption. A current path, size, partial digest, or
+  re-opened replacement is insufficient. Capture-time full hashing,
+  resources, immutable access and wire compatibility require their own
+  proof; do not substitute a new wire hash or rehash during recovery.
+  If unavailable or uncertain, retain an explicit unknown/blocked
+  observation, not an accepted measured session. Freeze the verified
+  binding before the first durable checkpoint or queue creation.
 - Use an independently versioned additive checkpoint/outbox record or
   parallel namespace that cannot be overwritten by older firmware. Keep
-  immutable id/copy/owner binding, start/duration/progress, source edition
-  and original zone only when known, and an exact candidate envelope.
+  immutable id/copy/owner binding, observed wall bounds (or explicit
+  unknown), monotonic active sum, compact legacy fields separately,
+  progress, source edition and original zone only when known, and an
+  exact candidate envelope.
   The active checkpoint can extend interval duration until its terminal
   event is durably frozen; after first possible network send, all measured
   identity/content fields must be immutable. Separate mutable progress/
@@ -97,6 +144,12 @@ generated XTApp stock position fixes #23–25 and server #480–485.
   diagnostic evidence if useful, not passed as IANA. Missing/unset zone,
   clock discontinuity, forced DST or ambiguous setting must remain
   unknown unless a separately reviewed capture contract proves it.
+  Record actual wall and monotonic anchors only while qualified; do not
+  backdate from later clock acquisition, join disjoint dwell into a
+  fabricated continuous wall interval, or assign minutes to an original
+  date from compact bounds. A cross-date/clock-jump observation remains
+  blocked until accounting can consume proven per-window evidence without
+  overlap or reconstruction.
 - Treat CPRS1 and old outbox lines without frozen provenance as
   **unknown/blocked** in any new measured mode. Preserve exact original
   bytes and IDs for authorized reconciliation; no regeneration from
@@ -108,8 +161,16 @@ generated XTApp stock position fixes #23–25 and server #480–485.
   pressure and the single checkpoint can be overwritten by an older
   reader; new measured retention must explicitly preserve existing records
   through crash, full/read-only SD, upgrade and rollback or fail closed
-  with recoverable evidence. Do not silently use the existing drop-oldest
-  policy for newly admitted measured receipts.
+  with recoverable evidence. Distinguish missing from corrupt/unreadable
+  legacy checkpoints and explicitly reject success from no-subscriber,
+  filtered-out, oversized, missing-book, malformed/no-handler and empty-
+  manifest paths. Do not silently use the existing drop-oldest policy.
+  A parallel new namespace does not protect old uncertain queues from an
+  adverse rollback boot: older firmware can still re-read CPRS1, drop a
+  queue or replay using current metadata. Require a reviewed rollback
+  fence or independently verified protected old-byte retention outside
+  paths reachable by an older reader **before** migration; preserve every
+  original byte and ID, no authorized deletion or destructive move here.
 
 No strictly additive small runtime patch is safe by itself: changing the
 journal format without rollback fencing risks erasing a pending record;
@@ -143,6 +204,12 @@ qualification remain separate.
 | Upgrade or rollback with pending old and new queue records | Existing versions cannot overwrite new protected namespace; no replay/ack across unqualified version, original bytes retained |
 | Short 5s/9s vs 10s session, before and after V35 enable | Distinguish position/local history from measured eligibility; preserve original interval and stable ID, no blind time ACK/drop; explicit policy for blocked FIFO head |
 | Standalone generic plugin with current mutable sidecar contract | Behavior unchanged unless explicitly negotiated; no secret values captured in new YBX envelope |
+| Same-size replacement changes only an unsampled byte range; injected skipped seek, short or zero read | Wire partial digest may be unchanged or misleading; independent full-copy witness/handle fails or is unknown; no new verified measured identity, original bytes retained |
+| An already-open handle replaced at its path before first dwell or mid-session | Identity bound to actual opened content, not current path; unverifiable handle mutation blocks measured qualification |
+| Pause/menu between counted dwells, >1800s capped dwell, midnight gap, SNTP arrives mid-session | Original supplied compact fields remain legacy evidence; no synthesized wall bounds/date or continuous credited interval, active sum separately retained and unresolved dates blocked |
+| No subscribers, all meta filters miss, oversized event line, source book absent | None is a durable measured append/ACK; retain exact blocked observation and report bounded failure |
+| Corrupt/unreadable CPRS1 vs truly absent; malformed outbox line, missing handler or empty subscription manifest | Explicit distinct unknown/error/absent; do not treat as delivered, discard or replace; keep old bytes |
+| Roll back to existing firmware while old CPRS1/outbox still reachable | Even if new namespace is safe, old queue can be replayed/dropped; rollback must be fenced or old bytes already independently retained and protected; never rely solely on namespace version |
 
 A positive host result proves only the synthetic local capture/retention
 contract. Native physical device, real slow SD, ABI/firmware and package,
