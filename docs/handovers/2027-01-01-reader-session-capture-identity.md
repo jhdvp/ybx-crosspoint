@@ -176,10 +176,14 @@ generated XTApp stock position fixes #23–25 and server #480–485.
   manifest paths. Do not silently use the existing drop-oldest policy.
   A parallel new namespace does not protect old uncertain queues from an
   adverse rollback boot: older firmware can still re-read CPRS1, drop a
-  queue or replay using current metadata. Require a reviewed rollback
-  fence or independently verified protected old-byte retention outside
-  paths reachable by an older reader **before** migration; preserve every
-  original byte and ID, no authorized deletion or destructive move here.
+  queue or replay using current metadata. Require a reviewed rollback boot and egress execution fence whenever
+  originals remain reachable by an older reader, **plus** independently
+  verified protected exact copies before migration. Copies alone cannot
+  prevent older firmware replaying with current metadata/credentials or
+  dropping reachable originals. The only alternative to the execution fence
+  is independently proving that the old queue is inaccessible/non-runnable
+  while every original byte and ID remains preserved, without deletion or
+  destructive relocation. No authorized deletion or destructive move here.
   Inventory journal live and `.pending` separately, queue canonical, `.bak`,
   `.pending` and any torn tail separately, including exact byte lengths and
   digests before upgrade/rollback. Do not select one as authoritative by
@@ -227,7 +231,7 @@ qualification remain separate.
 | Pause/menu between counted dwells, >1800s capped dwell, midnight gap, SNTP arrives mid-session | Original supplied compact fields remain legacy evidence; no synthesized wall bounds/date or continuous credited interval, active sum separately retained and unresolved dates blocked |
 | No subscribers, all meta filters miss, oversized event line, source book absent | None is a durable measured append/ACK; retain exact blocked observation and report bounded failure |
 | Corrupt/unreadable CPRS1 vs truly absent; malformed outbox line, missing handler or empty subscription manifest | Explicit distinct unknown/error/absent; do not treat as delivered, discard or replace; keep old bytes |
-| Roll back to existing firmware while old CPRS1/outbox still reachable | Even if new namespace is safe, old queue can be replayed/dropped; rollback must be fenced or old bytes already independently retained and protected; never rely solely on namespace version |
+| Roll back to existing firmware while old CPRS1/outbox still reachable | Even if new namespace is safe, old queue can be replayed/dropped; rollback boot/egress must be fenced whenever originals are reachable, plus exact protected copies; only independently proven inaccessible/non-runnable old queue with preservation is equivalent; never rely solely on namespace version or backups |
 | Capability/manifest/handler changes before enqueue or after lost ACK; old event has unknown capability | Exact frozen agreed wire identity/envelope only; no promotion or re-render with new manifest; unknown blocked |
 | Same-epoch credential rotation with independent proof vs relink/new owner/unknown epoch | Only former may use fresh authentication for unchanged captured payload and identity; others remain held, no credential persistence |
 | Divergent journal live/.pending and queue canonical/.bak/.pending, torn tail, no durable flush proof | Exact separate lengths/digests and protected custody before upgrade/rollback, no presumed authoritative generation or lost tail; terminal sealed before enqueue, failure holds |
