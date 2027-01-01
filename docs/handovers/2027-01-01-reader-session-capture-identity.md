@@ -91,6 +91,16 @@ generated XTApp stock position fixes #23–25 and server #480–485.
    `deliverLine` returns false for non-2xx and ordinary FIFO stops
    (see `PluginEventQueue.h`). Disabled/retain capture returns before
    measurement and old position handling treats it as position-only.
+   The generated XTApp native drain is different: receipt-pinned Legacy
+   and Studio `sync_reader_events` requires `start > 0` and `duration >= 10`.
+   Its #25 overlay protects the observed queue snapshot/owner/token but
+   leaves those pre-send conditions and current file-to-book lookup intact.
+   If a short row appears in `reader-events.jsonl`, it is skipped before
+   any POST and may be removed by a later acknowledged-prefix or ineligible-
+   tail rewrite. This is a conditional source finding, not evidence that the
+   physical XTApp producer emits such a row. Its ineligible cleanup is not
+   a durable measured disposition. Do not equate it with the firmware
+   plugin's retained 422 head. See [server #488](https://github.com/jhdvp/xteink-yandex-books/pull/488).
    This discrepancy requires an explicit compatibility/disposition decision
    **separate** from frozen identity. Do not lower existing acceptance
    thresholds, invent time, pad durations, drop, retry blindly, or return
@@ -128,14 +138,25 @@ generated XTApp stock position fixes #23–25 and server #480–485.
   negotiated wire capability, exact manifest/handler identity and envelope
   schema/version at capture; bind these to the captured owner/device/epoch.
   Unknown capability is blocked, never automatically promoted by a newer
-  manifest, server response, upgrade or rollback. The active checkpoint can
+  manifest, server response, upgrade or rollback. A future limited capture
+  trial must use a server-controlled, independently reviewed admission for
+  the exact account/device/binding epoch and frozen producer capability.
+  The existing server's `measured_time35: {oid, mode}` pin is global, and
+  optional `measured_source` v1 fields do not select a qualified producer.
+  Keep global capture off/retain until a narrow gate is implemented and
+  qualified; unqualified clients retain ordinary position behavior without
+  a measured ACK. The active checkpoint can
   extend interval duration only until its terminal event is durably sealed.
   Seal exact terminal payload bytes and identity before enqueue and before
   any possible network send; checked persistence/readback and qualified
   crash durability are required, not an unchecked flush or boolean return.
-  Separate mutable progress/position handling. A lost ACK must retry the
-  exact frozen measured payload/owner; no new event ID for a previously
-  possibly accepted event. Token rotation is eligible only with independent
+  Separate mutable progress/position handling. Today's firmware consumes
+  any 2xx, while the server's `local_time` scope/status alone does not bind
+  the immutable position payload or prove provider delivery. A new measured
+  queue must consume only the correlated, negotiated durable disposition
+  for the exact frozen event and handle a still-pending position separately.
+  A lost ACK must retry the exact frozen measured payload/owner; no new
+  event ID for a previously possibly accepted event. Token rotation is eligible only with independent
   proof of the same captured owner/device binding epoch and unchanged
   negotiated contract; absent proof, relink or owner change is HOLD.
   Do not assume a boot nonce makes event IDs unique: collision or ambiguous
@@ -224,7 +245,9 @@ qualification remain separate.
 | CPRS1 read plus malformed/torn record and old/new mixed queue | Preserve exact old bytes; parse failures do not erase, rewrite or send; bounded visible failure/quarantine |
 | Power cut at pending write, checkpoint promotion, enqueue, ACK and removal; SD full/read-only | At least one exact recoverable copy until proven local acknowledgement; no premature deletion/overwrite; no new unbounded retry |
 | Upgrade or rollback with pending old and new queue records | Existing versions cannot overwrite new protected namespace; no replay/ack across unqualified version, original bytes retained |
-| Short 5s/9s vs 10s session, before and after V35 enable | Distinguish position/local history from measured eligibility; preserve original interval and stable ID, no blind time ACK/drop; explicit policy for blocked FIFO head |
+| Short 5s/9s vs 10s session, before and after V35 enable | Distinguish position/local history from measured eligibility; preserve original interval and stable ID, no blind time ACK/drop; explicit policy for blocked firmware plugin FIFO head |
+| Generated XTApp native drain receives synthetic short/unknown-clock row before a valid row or in an ineligible-only tail | Preserve unresolved original bytes or a proven durable explicit position/noncredit disposition; pre-send ineligible cleanup cannot be a measured ACK. No assumption of physical short-row production, ordinary >=10s and stock positions unchanged |
+| One admitted and one unqualified account/device on the same release; then revoke/relink | Only independent still-current admitted binding and frozen capability may enter measured capture; ordinary authorized legacy positions remain compatible, no global automatic capture or positive receipt for the unqualified producer |
 | Standalone generic plugin with current mutable sidecar contract | Behavior unchanged unless explicitly negotiated; no secret values captured in new YBX envelope |
 | Same-size replacement changes only an unsampled byte range; injected skipped seek, short or zero read | Wire partial digest may be unchanged or misleading; independent full-copy witness/handle fails or is unknown; no new verified measured identity, original bytes retained |
 | An already-open handle replaced at its path before first dwell or mid-session | Identity bound to actual opened content, not current path; unverifiable handle mutation blocks measured qualification |
